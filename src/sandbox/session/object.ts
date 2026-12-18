@@ -117,6 +117,14 @@ const RECLAIM_RETRY_MS = 60 * 60_000;
 /** How often an open run is reconciled with the container. */
 const SYNC_MS = 10_000;
 
+/**
+ * What work bound for a stopped container does about it. A call `"wait"`s for
+ * it to start. A job `"leave"`s it to the wake the work schedules, and must:
+ * that wake runs from the object's alarm, only once the job has returned
+ * (`SandboxObjectBase.ensureRunning` says what waiting does there).
+ */
+type Start = "wait" | "leave";
+
 /** A file of the workspace, read as the agent, or why not: what core's `artifact_create` takes. */
 export type SessionFileRead =
   { ok: true; bytes: Uint8Array } | { ok: false; reason: string };
@@ -214,7 +222,8 @@ export abstract class HarnessSessionObject<
       reportTo: options.reportTo
     });
     const landed = runId ?? this.runs.op(options.operationId)?.runId;
-    if (landed && this.runs.isRunning(landed)) await this.#deliver(landed);
+    if (landed && this.runs.isRunning(landed))
+      await this.#deliver(landed, "wait");
     return {
       operationId: options.operationId,
       session: this.#name(),
@@ -239,7 +248,7 @@ export abstract class HarnessSessionObject<
     await this.touch();
     this.runs.beginEnd(runId, { status: "unanswered", reason: RUN_ABORTED });
     const state = this.runs.run(runId)?.state;
-    if (state === "ending") await this.#finish(runId);
+    if (state === "ending") await this.#finish(runId, "wait");
     else if (state === "ended") await this.#outbox.owe();
   }
 
@@ -275,7 +284,7 @@ export abstract class HarnessSessionObject<
       return { compacted: false, reason: "a run is in progress" };
     if (!this.ctx.storage.kv.get(CONVERSED_KEY))
       return { compacted: false, reason: "there is nothing to compact" };
-    await this.#compactNow();
+    await this.#compactNow("wait");
     // The idle compaction set at the last run's end would only repeat it.
     await this.jobs.cancel(JOBS.compact);
     return { compacted: true };
@@ -362,7 +371,7 @@ export abstract class HarnessSessionObject<
    * Checked again after each, so an input whose run ended meanwhile is
    * stopped rather than run with nobody listening.
    */
-  async #deliver(runId: string): Promise<void> {
+  async #deliver(runId: string, start: Start): Promise<void> {
     const waiting = this.runs.queued(runId).filter((op) => !op.internal);
     if (waiting.length === 0) return;
     // First, so a start that fails is tried again by the backstop.
@@ -371,7 +380,7 @@ export abstract class HarnessSessionObject<
       fn: JOBS.sync,
       time: Date.now() + SYNC_MS
     });
-    await this.ensureRunning();
+    await this.#ready(start);
     const session = this.harness.session(await this.#open());
     for (const op of waiting) {
       if (this.runs.op(op.operationId)?.state !== "queued") continue;
@@ -388,7 +397,7 @@ export abstract class HarnessSessionObject<
    * An ending run's operations, stopped in the container, then its end. The
    * harness settles an abort at once, so nothing here waits for the CLI.
    */
-  async #finish(runId: string): Promise<void> {
+  async #finish(runId: string, start: Start): Promise<void> {
     const id = this.#session;
     if (id !== undefined) {
       const session = this.harness.session(id);
@@ -397,7 +406,7 @@ export abstract class HarnessSessionObject<
           await session.abort(open.operationId);
       }
     }
-    if (this.runs.finishEnd(runId)) await this.#ended();
+    if (this.runs.finishEnd(runId)) await this.#ended(start);
   }
 
   /**
@@ -410,7 +419,7 @@ export abstract class HarnessSessionObject<
    * call puts well after it. Past that, it is not set: compacting would read
    * the conversation uncached, which is what the next run's own call costs.
    */
-  async #ended(): Promise<void> {
+  async #ended(start: Start): Promise<void> {
     const id = this.#session;
     // `store()` is the harness's own and typed internal: the one way to prune
     // the settled operations it otherwise keeps for good.
@@ -418,7 +427,7 @@ export abstract class HarnessSessionObject<
     this.runs.sweep(Date.now() - TASK_RETENTION_MS);
     const next = this.runs.startQueued();
     if (next) {
-      await this.#deliver(next);
+      await this.#deliver(next, start);
     } else {
       const now = Date.now();
       const compactAt =
@@ -511,9 +520,11 @@ export abstract class HarnessSessionObject<
       const id = this.#session;
       if (id !== undefined)
         for (const stray of strays) await this.harness.session(id).abort(stray);
+      // Nothing awaits this, a job included, so it may wait for a start.
       for (const runId of ended) {
-        if (this.runs.run(runId)?.state === "ending") await this.#finish(runId);
-        else await this.#ended();
+        if (this.runs.run(runId)?.state === "ending")
+          await this.#finish(runId, "wait");
+        else await this.#ended("wait");
       }
       if (owed && ended.length === 0) await this.#outbox.owe();
     } catch (err) {
@@ -605,16 +616,16 @@ export abstract class HarnessSessionObject<
    * hearing. The container takes a delivery it already holds as the same one.
    */
   async #sync(): Promise<void> {
-    for (const runId of this.runs.ending()) await this.#finish(runId);
+    for (const runId of this.runs.ending()) await this.#finish(runId, "leave");
     // A run left queued behind one that ended: what a cut between one run's
     // end and the next one's start leaves.
     const next = this.runs.startQueued();
-    if (next) await this.#deliver(next);
+    if (next) await this.#deliver(next, "leave");
     const run = this.runs.busy();
     if (run?.state !== "running") return;
     const id = this.#session;
     if (id === undefined) {
-      await this.#deliver(run.runId);
+      await this.#deliver(run.runId, "leave");
       return;
     }
     const session = this.harness.session(id);
@@ -658,10 +669,16 @@ export abstract class HarnessSessionObject<
       });
   }
 
-  /** The conversation compacted after a quiet spell, if it is still quiet. */
+  /**
+   * The conversation compacted after a quiet spell, if it is still quiet and
+   * its cache has not lapsed since: a job that comes due late, after an
+   * outage, would read it uncached, and `#ended` sets none for that.
+   */
   async #idleCompact(): Promise<void> {
     if (this.runs.busy() || !this.ctx.storage.kv.get(CONVERSED_KEY)) return;
-    await this.#compactNow();
+    const used = this.ctx.storage.kv.get<number>(CACHE_USED_KEY);
+    if (used !== undefined && Date.now() >= used + this.promptCacheMs) return;
+    await this.#compactNow("leave");
   }
 
   /**
@@ -686,13 +703,19 @@ export abstract class HarnessSessionObject<
    * A compaction is the container's own operation, not one of the ledger's: it
    * adds no run and no event, and the listener passes it by.
    */
-  async #compactNow(): Promise<void> {
-    await this.ensureRunning();
+  async #compactNow(start: Start): Promise<void> {
+    await this.#ready(start);
     await this.harness.session(await this.#open()).submit(COMPACT_INPUT, {
       operationId: `${COMPACT_OPERATION_PREFIX}${crypto.randomUUID()}`,
       whenBusy: "followUp"
     });
     await this.watchEgress();
+  }
+
+  /** The container ready for what is submitted next, as `start` says. */
+  async #ready(start: Start): Promise<void> {
+    if (start === "wait") await this.ensureRunning();
+    else await this.prepareIfRunning();
   }
 
   // --- scope ----------------------------------------------------------------------
