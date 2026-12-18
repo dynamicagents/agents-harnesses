@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars
+.env
+# Local test credentials.
+.env.test
+*.tsbuildinfo
+.DS_Store
+*.tgz
