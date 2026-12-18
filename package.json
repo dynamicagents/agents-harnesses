@@ -1,0 +1,155 @@
+{
+  "name": "@dynamicagents/agents-harnesses",
+  "version": "0.1.0",
+  "description": "The harnesses a Dynamic Agent runs on. An agent runs exactly one.",
+  "keywords": [
+    "ai-agents",
+    "cloudflare-workers",
+    "durable-objects",
+    "agents-sdk",
+    "think",
+    "claude-code",
+    "codex",
+    "containers",
+    "harness"
+  ],
+  "license": "Apache-2.0",
+  "author": "Dynamic Agents",
+  "homepage": "https://github.com/dynamicagents/agents-harnesses#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dynamicagents/agents-harnesses.git"
+  },
+  "bugs": {
+    "url": "https://github.com/dynamicagents/agents-harnesses/issues"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "exports": {
+    "./think": {
+      "types": "./dist/think/index.d.ts",
+      "import": "./dist/think/index.js"
+    },
+    "./think/model": {
+      "types": "./dist/think/model/index.d.ts",
+      "import": "./dist/think/model/index.js"
+    },
+    "./think/testing": {
+      "types": "./dist/think/testing/index.d.ts",
+      "import": "./dist/think/testing/index.js"
+    },
+    "./claude-code": {
+      "types": "./dist/claude-code/index.d.ts",
+      "import": "./dist/claude-code/index.js"
+    },
+    "./claude-code/daemon": {
+      "types": "./dist/claude-code/daemon/index.d.ts",
+      "import": "./dist/claude-code/daemon/index.js"
+    },
+    "./codex": {
+      "types": "./dist/codex/index.d.ts",
+      "import": "./dist/codex/index.js"
+    },
+    "./codex/daemon": {
+      "types": "./dist/codex/daemon/index.d.ts",
+      "import": "./dist/codex/daemon/index.js"
+    },
+    "./sandbox": {
+      "types": "./dist/sandbox/index.d.ts",
+      "import": "./dist/sandbox/index.js"
+    },
+    "./sandbox/daemon": {
+      "types": "./dist/sandbox/daemon/index.d.ts",
+      "import": "./dist/sandbox/daemon/index.js"
+    },
+    "./sandbox/client": {
+      "types": "./dist/sandbox/client/index.d.ts",
+      "import": "./dist/sandbox/client/index.js"
+    },
+    "./sandbox/testing": {
+      "types": "./dist/sandbox/testing/index.d.ts",
+      "import": "./dist/sandbox/testing/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "link:local": "devkit-link-local",
+    "types": "wrangler types --include-env=false",
+    "types:check": "wrangler types --include-env=false --check && devkit-verify-runtime-types",
+    "format": "prettier --write .",
+    "lint": "eslint .",
+    "check": "npm run verify:peer-ranges && npm run verify:references && npm run types:check && prettier --check . && eslint . && tsc && npm run build && npm run verify:exports",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "verify:exports": "devkit-verify-exports",
+    "verify:references": "devkit-verify-references",
+    "verify:peer-ranges": "devkit-verify-peer-ranges",
+    "probe:claude-code": "npm run build && node scripts/probe-claude-code.mjs",
+    "probe:codex": "npm run build && node scripts/probe-codex.mjs",
+    "prepack": "npm run build && npm run verify:exports",
+    "prepublishOnly": "npm run check && npm test",
+    "prepare": "husky || true && npm run build"
+  },
+  "peerDependencies": {
+    "@ai-sdk/openai": "^4.0.91",
+    "@cloudflare/computer": "^0.8.0",
+    "@cloudflare/sandbox": "^1.0.1",
+    "@cloudflare/think": ">=0.23.0 <0.24.0",
+    "@dynamicagents/agents-core": ">=0.29.0 <0.30.0",
+    "agents": ">=0.33.0 <0.34.0",
+    "ai": "^7.0.88",
+    "just-bash": "^3.0.1",
+    "zod": "^4.4.3"
+  },
+  "peerDependenciesMeta": {
+    "@ai-sdk/openai": {
+      "optional": true
+    },
+    "@cloudflare/sandbox": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@ai-sdk/openai": "^4.0.91",
+    "@cloudflare/computer": "^0.8.0",
+    "@cloudflare/sandbox": "^1.0.1",
+    "@cloudflare/think": "^0.23.0",
+    "@cloudflare/vitest-plugin": "^1.4.4",
+    "@dynamicagents/agents-core": "^0.29.0",
+    "@dynamicagents/devkit": "^0.1.0",
+    "@modelcontextprotocol/client": "^2.0.0",
+    "@types/node": "^26.5.1",
+    "agents": "^0.33.0",
+    "ai": "^7.0.101",
+    "eslint": "^10.10.0",
+    "husky": "^9.1.7",
+    "just-bash": "^3.0.1",
+    "prettier": "^3.9.6",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.70.0",
+    "vitest": "^4.1.11",
+    "wrangler": "^4.151.1",
+    "zod": "^4.6.5"
+  },
+  "engines": {
+    "node": ">=26"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "allowScripts": {
+    "esbuild": false,
+    "fsevents": false,
+    "sharp": false,
+    "workerd": false,
+    "core-js-pure": false,
+    "@mongodb-js/zstd": false
+  }
+}

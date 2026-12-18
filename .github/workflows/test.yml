@@ -1,0 +1,69 @@
+name: Test
+
+# A PR runs the suite before it merges, and Release keys off the run Test
+# completes on `main`. Why a merge to `main` ships nothing until it carries a
+# bump is one fact with one home — AGENTS.md, under Publishing.
+on:
+  push:
+    branches:
+      - main
+  # Every pull request, not only those into `main`. A stacked pull request, one
+  # branch based on another that is still open, targets its parent, and a
+  # `branches: [main]` filter reports "no checks" on it. Worse, the retarget
+  # GitHub performs when the parent merges fires `edited`, which is not in the
+  # default event list, so the filtered run never happens at all and the branch
+  # can reach `main` with its suite unrun.
+  pull_request:
+
+# Superseded PR runs are cancelled; main is not, because Release keys off the
+# run that Test completes there.
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-node@v7
+        with:
+          # One source of truth with local dev, and with the floor `engines` names.
+          node-version-file: .nvmrc
+
+      # From the committed lockfile, never from a sibling checkout. When that
+      # lockfile may resolve core to a git ref instead of the registry is
+      # AGENTS.md's to explain. A local install is an inner-loop convenience, and a
+      # package that only builds against one must never ship.
+      - run: npm ci
+
+      # `npm test` alone would pass on code that neither typechecks nor formats:
+      # vitest transpiles specs without checking them, and the type-aware lint
+      # rules only run here. `check` also builds, which the export gate below
+      # reads.
+      - run: npm run check
+
+      # Inside real workerd, with no secret configured. A request with no
+      # committed cassette fails here by design rather than reaching the network.
+      - run: npm test
+
+      # Playback writes nothing. `--porcelain` rather than `git diff`, because a
+      # recorder that wrongly ran would leave a *new* cassette, and an untracked
+      # file is invisible to a diff.
+      - name: Playback left the cassettes alone
+        run: |
+          set -euo pipefail
+          if [ -n "$(git status --porcelain -- test/snapshots)" ]; then
+            echo "Playback wrote to test/snapshots:"
+            git status --porcelain -- test/snapshots
+            exit 1
+          fi
+
+      # The defects that only fail at a consumer: a subpath resolving to a file
+      # that never emitted, a relative import missing its `.js`. `prepack` runs
+      # this too, but by then the mistake is already on its way to npm.
+      - run: npm run verify:exports

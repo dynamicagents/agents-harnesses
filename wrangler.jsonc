@@ -1,0 +1,97 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+
+  // Dev-only. `@dynamicagents/agents-harnesses` is a library and never deploys:
+  // this config exists so `@cloudflare/vitest-plugin` has a Worker to bind. It
+  // is excluded from the published tarball by `package.json`'s `files`
+  // allowlist; a consumer brings their own, and each harness's README ships
+  // the snippet.
+  "name": "da-harnesses-test",
+  "main": "test/worker.ts",
+  // 2026-08-04 is not an arbitrary "recent enough" date: it is the day
+  // `nodejs_compat` became a default rather than a flag. The Agents SDK and
+  // Think reach for Node builtins (`node:async_hooks` among others), so this
+  // Worker has always needed it; on an earlier date it needed
+  // `compatibility_flags: ["nodejs_compat"]` to say so, and on this one that
+  // entry is redundant. workerd rejects flags a compatibility date already
+  // enables, and `@cloudflare/vitest-pool-workers` 0.21.2 started dropping the
+  // redundant pair on the way through for exactly that reason.
+  //
+  // Held at the boundary rather than pushed to today, so the date means the thing
+  // the comment says it means. Moving it further is a separate decision with its
+  // own behaviour changes to read.
+  "compatibility_date": "2026-08-04",
+
+  // `StepAgent` requires it. Nothing in the suite calls it: every model is a
+  // scripted one, and `vitest.config.ts` keeps the binding local.
+  "ai": { "binding": "AI" },
+
+  "durable_objects": {
+    "bindings": [
+      // The task host the edge addresses, and the step agents on the `think`
+      // harness its pipeline runs jobs on. The host's `hostBinding` names its
+      // key here: a workflow's callbacks and steps reach it through that.
+      { "name": "TEST_HOST", "class_name": "TestHost" },
+      { "name": "TEST_AGENT", "class_name": "TestAgent" },
+      { "name": "TEST_STEP_B", "class_name": "TestStepB" },
+      { "name": "CAPPED_AGENT", "class_name": "CappedAgent" },
+      { "name": "NOPROGRESS_AGENT", "class_name": "NoProgressAgent" },
+      // A tenant on the default workflow and the `think` harness.
+      { "name": "THINK_HOST", "class_name": "ThinkHost" },
+      // A tenant whose identity keeps no memory, on the `think` harness.
+      { "name": "NO_MEMORY_HOST", "class_name": "NoMemoryHost" },
+      { "name": "NO_MEMORY_AGENT", "class_name": "NoMemoryAgent" },
+
+      // Sandboxes over a fake container, and the CLI session sandboxes with
+      // the identity they report to.
+      { "name": "TEST_SANDBOX", "class_name": "TestSandboxDO" },
+      { "name": "TEST_SANDBOX_HTTPS", "class_name": "TestSandboxHttpsDO" },
+      { "name": "TEST_SESSION", "class_name": "TestSessionDO" },
+      { "name": "TEST_CODEX_SESSION", "class_name": "TestCodexSessionDO" },
+      { "name": "TEST_IDENTITY", "class_name": "TestIdentity" }
+    ]
+  },
+
+  "workflows": [
+    { "name": "test-task", "binding": "TEST_TASK", "class_name": "TestTask" },
+    {
+      "name": "one-step-task",
+      "binding": "ONE_STEP_TASK",
+      "class_name": "OneStepWorkflow"
+    },
+    // A pipeline that inherits `run()`, so its instances end at once: what a
+    // job seeded straight into a step agent reports to.
+    {
+      "name": "test-bad-task",
+      "binding": "TEST_BAD_TASK",
+      "class_name": "NoRunTask"
+    }
+  ],
+
+  // Every artifact an identity writes, a run's transcript among them.
+  "artifacts": [{ "binding": "ARTIFACTS", "namespace": "default" }],
+
+  // `new_sqlite_classes`, not `new_classes`: every one of these keeps its
+  // state in `ctx.storage.sql`, which only exists on a SQLite-backed Durable
+  // Object. Never deployed, so one tag.
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "TestHost",
+        "TestAgent",
+        "TestStepB",
+        "CappedAgent",
+        "NoProgressAgent",
+        "ThinkHost",
+        "NoMemoryHost",
+        "NoMemoryAgent",
+        "TestSandboxDO",
+        "TestSandboxHttpsDO",
+        "TestSessionDO",
+        "TestCodexSessionDO",
+        "TestIdentity"
+      ]
+    }
+  ]
+}
