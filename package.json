@@ -1,6 +1,6 @@
 {
   "name": "@dynamicagents/agents-harnesses",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "The harnesses a Dynamic Agent runs on. An agent runs exactly one.",
   "keywords": [
     "ai-agents",
@@ -112,7 +112,16 @@
     "@ai-sdk/openai": {
       "optional": true
     },
+    "@cloudflare/computer": {
+      "optional": true
+    },
     "@cloudflare/sandbox": {
+      "optional": true
+    },
+    "@cloudflare/think": {
+      "optional": true
+    },
+    "just-bash": {
       "optional": true
     }
   },
