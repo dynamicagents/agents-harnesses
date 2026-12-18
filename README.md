@@ -26,12 +26,19 @@ only for a capability: on a CLI harness, that is GitHub's egress.
 
 ```bash
 npm install @dynamicagents/agents-core @dynamicagents/agents-harnesses
+# and the packages of the one harness the agent runs. For `think`:
+npm install @cloudflare/think @cloudflare/computer just-bash
+# For `claude-code` or `codex`:
+npm install @cloudflare/sandbox
 ```
 
-Its peers are agents-core and the platform packages each harness runs on:
-`agents`, `ai`, `@cloudflare/think` and what Think's skills import (`just-bash`,
-`@cloudflare/computer`), `zod`, and optionally `@cloudflare/sandbox` for a CLI
-harness and `@ai-sdk/openai` for an `openai/*` model slug.
+Its required peers are agents-core, `agents`, `ai` and `zod`, which every Dynamic
+Agent installs whatever its harness. Each harness's own packages are optional peers,
+because an agent runs one harness and installs only that one's:
+
+- `think`: `@cloudflare/think`, what Think's skills import (`just-bash` and
+  `@cloudflare/computer`), and `@ai-sdk/openai` for an `openai/*` model slug;
+- `claude-code` and `codex`: `@cloudflare/sandbox`.
 
 Every harness here needs the Worker's `AI` binding, which core does not require:
 each reaches its model through it and AI Gateway. `think`'s model takes it as

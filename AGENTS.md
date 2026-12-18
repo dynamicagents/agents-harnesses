@@ -25,8 +25,8 @@ everything around the run; this package owns the run.
 
 The train is **agents-core → agents-harnesses → agents-plugins**:
 
-- **A harness never imports a plugin.** What a harness requires is never optional,
-  and a plugin is. An agent on a CLI harness installs no plugins, and the
+- **A harness never imports a plugin.** What a harness requires never lives in
+  agents-plugins, which is optional. An agent on a CLI harness installs no plugins, and the
   `no-restricted-imports` rule in [`eslint.config.js`](eslint.config.js) holds the
   line.
 - **Everything only a harness uses lives here**, not in core and not in plugins:
@@ -134,8 +134,16 @@ _optional_ peer. A consumer should be told what it is installing rather than rec
 it as a peer of a peer, and the day `@cloudflare/computer` stopped carrying it, every
 consumer's build failed on an unresolved import with nothing in any manifest naming
 the cause. Nothing here calls it, so no import will ever tell you it is missing:
-`verify:peer-ranges` is the only thing holding it. `@cloudflare/sandbox` is optional,
-for the sandbox object, and so is `@ai-sdk/openai`, for an `openai/*` catalog slug.
+`verify:peer-ranges` is the only thing holding it.
+
+**Each harness's own packages are optional peers.** An agent runs one harness, and npm
+checks an optional peer's range when it is present but never installs it, so a CLI
+agent installs no Think and a Think agent no sandbox. `/think` needs `@cloudflare/think`,
+`just-bash` and `@cloudflare/computer`, and `@ai-sdk/openai` for an `openai/*` catalog
+slug; the CLI harnesses and the sandbox object need `@cloudflare/sandbox`. A consumer
+lists its own harness's, as a scaffolded project does, and one it leaves out fails its
+build on an unresolved import. The required peers are those every agent installs
+anyway: core, `agents`, `ai` and `zod`.
 
 ---
 
