@@ -133,10 +133,18 @@ export function sandboxAdapter(
 }
 
 /**
+ * The Node flag the daemon starts under. The CLI runs as the same user, so it
+ * may signal the daemon, and SIGUSR1 opens Node's inspector on loopback, where
+ * anything in the container runs code in the daemon with no credential and
+ * reads the harness's token. The flag leaves the signal nothing to open.
+ */
+const DISABLE_SIGUSR1 = "--disable-sigusr1";
+
+/**
  * Serve the daemon with the identity, secret and port the object started the
- * container with — as the agent, never root, holding {@link DAEMON_CAPABILITY}:
- * the image starts it through `setpriv` (see the README), and this refuses to
- * start otherwise.
+ * container with — as the agent, never root, holding {@link DAEMON_CAPABILITY},
+ * on a Node started with {@link DISABLE_SIGUSR1}: the image starts it through
+ * `setpriv` (see the README), and this refuses to start otherwise.
  */
 export function serveSandboxDaemon(
   options: SandboxDaemonOptions
@@ -146,6 +154,11 @@ export function serveSandboxDaemon(
     throw new Error(
       `the sandbox daemon runs as the agent (uid ${AGENT_UID}) holding net_bind_service, ` +
         `and this is uid ${uid}: start it through setpriv, as the README's ENTRYPOINT does`
+    );
+  if (!process.execArgv.includes(DISABLE_SIGUSR1))
+    throw new Error(
+      `the sandbox daemon runs on a node started with ${DISABLE_SIGUSR1}, or the CLI could ` +
+        `signal it to open its inspector: start it as the README's ENTRYPOINT does`
     );
   const env = options.env ?? process.env;
   // `serveFromEnv` deletes it from the env it is given, and the CLI inherits

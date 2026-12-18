@@ -201,19 +201,21 @@ The image provides:
 - `/usr/local/bin/sandbox-shim`, from `cloudflare/sandbox`'s donor image, for `Files` and `DirectoryBackup`;
 - `/etc/da/skel`, root-owned, which every session's home starts as. It may be empty.
 
-The daemon runs as `agent`, holding one capability, `net_bind_service`, and refuses to start
-otherwise:
+The daemon runs as `agent`, holding one capability, `net_bind_service`, on a Node started with
+`--disable-sigusr1`, and refuses to start otherwise:
 
 ```dockerfile
 ENTRYPOINT ["setpriv", "--reuid=10001", "--regid=10001", "--init-groups", \
   "--inh-caps=-all,+net_bind_service", "--ambient-caps=+net_bind_service", \
-  "--bounding-set=-all,+net_bind_service", "node", "/opt/da/daemon.mjs"]
+  "--bounding-set=-all,+net_bind_service", "node", "--disable-sigusr1", "/opt/da/daemon.mjs"]
 ```
 
 It launches the CLI without that capability. The capability grants nothing here; it is there so
 Linux refuses agent processes the daemon's `/proc/<pid>/environ` and `mem`, where the harness's
-token is. As root, the daemon would instead have the harness chown each session home, and chown
-follows a symlink the agent left there to the file it names. Each session's home lives under
+token is. `--disable-sigusr1` closes the other way in: the CLI runs as the same user, so it may
+signal the daemon, and SIGUSR1 would open Node's inspector on loopback, which runs code in the
+daemon with no credential. As root, the daemon would instead have the harness chown each session
+home, and chown follows a symlink the agent left there to the file it names. Each session's home lives under
 `/home/agent/.harness/sessions`, which the agent owns. A session's CLI keeps its conversation there,
 and the daemon mirrors it, so a lost container can resume it.
 
