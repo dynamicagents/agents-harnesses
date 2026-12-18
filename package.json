@@ -68,6 +68,10 @@
       "types": "./dist/sandbox/daemon/index.d.ts",
       "import": "./dist/sandbox/daemon/index.js"
     },
+    "./sandbox/client": {
+      "types": "./dist/sandbox/client/index.d.ts",
+      "import": "./dist/sandbox/client/index.js"
+    },
     "./sandbox/testing": {
       "types": "./dist/sandbox/testing/index.d.ts",
       "import": "./dist/sandbox/testing/index.js"

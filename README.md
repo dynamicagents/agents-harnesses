@@ -147,8 +147,10 @@ subpath's README has the wiring, the image and the egress it needs:
 - [`/claude-code`](src/claude-code/README.md)
 - [`/codex`](src/codex/README.md)
 - [`/sandbox`](src/sandbox/README.md), the container both run in, and the checkout
-  sandbox agents-plugins' `/computer` and `/repo-github` build on. Its
-  `/sandbox/testing` is a fake container a spec runs a sandbox over.
+  sandbox agents-plugins' `/computer` and `/repo-github` build on. They import
+  `/sandbox/client`, what reaches a sandbox from outside its object, so a Worker
+  holding only their tools carries no container backend. `/sandbox/testing` is a
+  fake container a spec runs a sandbox over.
 
 ## Contributing
 

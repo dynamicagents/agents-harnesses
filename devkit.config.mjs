@@ -44,6 +44,8 @@ export default {
     buildsOn: {
       // The image's entrypoint shares the object's constants and its session wire.
       "./sandbox/daemon": ["./sandbox"],
+      // A sandbox reached from outside its object: its leaf modules, never the object.
+      "./sandbox/client": ["./sandbox"],
       // The fake container a spec runs a sandbox over: the object's constants.
       "./sandbox/testing": ["./sandbox"],
       // A session sandbox: its object, its harness and its egress rule.
