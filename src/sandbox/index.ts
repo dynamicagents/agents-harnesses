@@ -40,7 +40,7 @@ export {
   SESSION_HOST,
   SESSION_PATHS
 } from "./constants.js";
-export { SANDBOX_ROOT } from "./workspace.js";
+export { SANDBOX_ROOT, normalizeAbsolute } from "./workspace.js";
 export {
   AGENT_GID,
   AGENT_HOME,
@@ -49,6 +49,7 @@ export {
   agentEnv,
   asAgent,
   asUser,
+  shellQuote,
   userEnv,
   type SandboxUser
 } from "./agent-exec.js";
