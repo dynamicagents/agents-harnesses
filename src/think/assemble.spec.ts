@@ -125,6 +125,23 @@ describe("restricting a plugin's tools", () => {
     expect(restricted.requires).toEqual({ bindings: ["SANDBOX"] });
   });
 
+  it("keeps an action by the name the model calls it by, not its key", () => {
+    const plugin = definePlugin({
+      name: "chat",
+      actions: () => ({ anything: { config: { name: "post" } } as Action })
+    });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const byName = restrictTools(plugin, { allow: ["post"] });
+    expect(Object.keys(byName.actions!(ctx))).toEqual(["anything"]);
+    byName.tools!(ctx);
+    expect(error).not.toHaveBeenCalled();
+    const byKey = restrictTools(plugin, { allow: ["anything"] });
+    expect(byKey.actions!(ctx)).toEqual({});
+    byKey.tools!(ctx);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('"anything"'));
+    error.mockRestore();
+  });
+
   it("reports a name the plugin does not offer", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     restrictTools(definePlugin({ name: "sb", tools: () => ({ read: noop }) }), {

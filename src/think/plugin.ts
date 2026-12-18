@@ -117,6 +117,11 @@ export function definePlugin<Env = Cloudflare.Env>(
   };
 }
 
+/** The name an action reaches the model under: its own `name`, if it sets one. */
+export function actionName(key: string, action: Action): string {
+  return action.config.name ?? key;
+}
+
 /** See {@link restrictTools}. */
 export interface RestrictToolsOptions {
   /**
@@ -147,6 +152,13 @@ export function restrictTools<Env>(
   const allow = new Set(options.allow);
   const keep = <T>(all: Record<string, T>): Record<string, T> =>
     Object.fromEntries(Object.entries(all).filter(([name]) => allow.has(name)));
+  // An action is allowed by the name the model calls it by, not by its key.
+  const keepActions = (all: Record<string, Action>): Record<string, Action> =>
+    Object.fromEntries(
+      Object.entries(all).filter(([key, action]) =>
+        allow.has(actionName(key, action))
+      )
+    );
 
   const restricted: AgentPlugin<Env> = { ...plugin };
   const { tools, actions } = plugin;
@@ -154,7 +166,9 @@ export function restrictTools<Env>(
     const all = tools?.(ctx) ?? {};
     const offered = new Set([
       ...Object.keys(all),
-      ...Object.keys(actions?.(ctx) ?? {})
+      ...Object.entries(actions?.(ctx) ?? {}).map(([key, action]) =>
+        actionName(key, action)
+      )
     ]);
     for (const name of allow) {
       if (!offered.has(name))
@@ -165,7 +179,7 @@ export function restrictTools<Env>(
     }
     return keep(all);
   };
-  restricted.actions = (ctx) => keep(actions?.(ctx) ?? {});
+  restricted.actions = (ctx) => keepActions(actions?.(ctx) ?? {});
   if (options.context === undefined) delete restricted.context;
   else restricted.context = options.context;
   return restricted;

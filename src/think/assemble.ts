@@ -3,6 +3,7 @@ import type { ToolSet } from "ai";
 import type { ContextConfig } from "agents/context";
 import {
   PLUGIN_CONTRACT_VERSION,
+  actionName,
   type AgentPlugin,
   type PluginContext
 } from "./plugin.js";
@@ -114,9 +115,8 @@ export function assemblePlugins<Env>(
       for (const plugin of plugins) {
         const names = [
           ...Object.keys(plugin.tools?.(ctx) ?? {}),
-          // An action reaches the model under its own `name`, if it sets one.
-          ...Object.entries(plugin.actions?.(ctx) ?? {}).map(
-            ([key, action]) => action.config.name ?? key
+          ...Object.entries(plugin.actions?.(ctx) ?? {}).map(([key, action]) =>
+            actionName(key, action)
           )
         ];
         for (const name of names) {
