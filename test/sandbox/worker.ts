@@ -42,12 +42,7 @@ import {
 import { TEST_DEFINITION } from "./definition.js";
 import { fakeClaudeSpawn } from "./fake-claude.js";
 import { fakeCodexSpawn } from "./fake-codex.js";
-import {
-  emptyRecord,
-  Holds,
-  MemoryFs,
-  type CliRecord
-} from "./fake-cli.js";
+import { emptyRecord, Holds, MemoryFs, type CliRecord } from "./fake-cli.js";
 
 /**
  * The sandboxes of the Worker under test (`test/worker.ts`). They are here
@@ -530,7 +525,7 @@ abstract class TestSessionBase extends HarnessSessionObject {
   }
 }
 
-/** Claude Code's session, over `./sandbox/fake-claude.ts`. */
+/** Claude Code's session, over `./fake-claude.ts`. */
 export class TestSessionDO extends TestSessionBase {
   protected readonly promptCacheMs = CLAUDE_CODE_PROMPT_CACHE_MS;
 
@@ -547,7 +542,7 @@ export class TestSessionDO extends TestSessionBase {
   }
 }
 
-/** Codex's session, over `./sandbox/fake-codex.ts`. */
+/** Codex's session, over `./fake-codex.ts`. */
 export class TestCodexSessionDO extends TestSessionBase {
   protected readonly promptCacheMs = CODEX_PROMPT_CACHE_MS;
 
@@ -578,4 +573,3 @@ export class TestSandboxEgress extends WorkerEntrypoint<
     );
   }
 }
-

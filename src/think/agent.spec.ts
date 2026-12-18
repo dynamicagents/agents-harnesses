@@ -20,8 +20,7 @@ import {
   type ArtifactEntry,
   type ArtifactsEnv
 } from "@dynamicagents/agents-core/artifacts";
-import { ASKED, UNAPPROVABLE_ARTIFACT } from "@dynamicagents/agents-core/agent";
-import { RUN_ABORTED } from "@dynamicagents/agents-core";
+import { ASKED } from "@dynamicagents/agents-core/agent";
 import type { StepJob, TaskParams } from "@dynamicagents/agents-core/workflow";
 import worker, {
   COPY,
@@ -180,32 +179,6 @@ async function asked(
     () => harness.callbacks.filter((c) => c.taskId === taskId && questionIn(c)),
     (found) => found.length >= count
   );
-}
-
-/** A `SendMessage` under a chosen `messageId`, as a gate retry sends it. */
-async function sendAs(
-  harness: AgentHarness,
-  messageId: string,
-  text: string
-): Promise<string> {
-  const res = await harness.rpc({
-    jsonrpc: "2.0",
-    id: 1,
-    method: "SendMessage",
-    params: {
-      tenant: TEST_TENANT,
-      message: { messageId, role: "ROLE_USER", parts: [{ text }] },
-      configuration: {
-        taskPushNotificationConfig: { url: harness.pushUrl, token: "tok" }
-      }
-    }
-  });
-  const body = await res.json<{
-    result?: { task?: { id: string } };
-    error?: { message: string };
-  }>();
-  if (!body.result?.task?.id) throw new Error(JSON.stringify(body));
-  return body.result.task.id;
 }
 
 async function cancel(harness: AgentHarness, taskId: string) {
@@ -401,7 +374,7 @@ describe("a one-step task", () => {
 });
 
 /**
- * The pre-tool-call flush — see `onChunk` in `src/agent/agent.ts` — read where a
+ * The pre-tool-call flush — see `onChunk` in `src/think/session.ts` — read where a
  * caller reads it, as working callbacks. It hangs off `ai`'s streamed text part,
  * whose `text` the hook buffers, so a release that renames or regroups that part
  * takes every progress line with it while the turn still settles correctly and

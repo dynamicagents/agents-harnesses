@@ -328,7 +328,7 @@ export function deriveAdvisories(
 /**
  * Everything a session should know before it starts, or `undefined` for silence.
  *
- * The counterpart to {@link file://../computer/gate.ts execGate}, for the reader that is a
+ * The counterpart to agents-plugins' `/computer` `execGate`, for the reader that is a
  * whole run rather than one command. It cannot be blocked and does not need to
  * be: it can install dependencies itself, and the only thing it must not do is
  * work silently against a workspace that is not what it assumes.

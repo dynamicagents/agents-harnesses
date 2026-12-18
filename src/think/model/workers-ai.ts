@@ -87,7 +87,7 @@ export function workersAIModel(
  * It is middleware rather than a model option because the provider resolves the
  * two the other way round: an effort set on the model wins over the call's
  * `reasoning`, so passing it there would make
- * {@link file://../agent/history.ts compaction}'s `reasoning: "none"` a no-op on
+ * {@link file://../history.ts compaction}'s `reasoning: "none"` a no-op on
  * any model a host configured an effort for, and a compaction that reasons is
  * the 120-second cost that switch exists to avoid. Set per call instead, where
  * the provider gives it the lowest precedence of the three.

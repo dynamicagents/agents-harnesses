@@ -13,10 +13,7 @@ import {
   type EntryStatus
 } from "@dynamicagents/agents-core/artifacts";
 import type { AgentPlugin, PluginContext } from "../plugin.js";
-import {
-  assemblePlugins,
-  type AssembledPlugins
-} from "../assemble.js";
+import { assemblePlugins, type AssembledPlugins } from "../assemble.js";
 import type { SubAgentSpec } from "./contract.js";
 import { compaction, SEND_REASONING } from "../history.js";
 import { readRunSummary } from "../outcome.js";
@@ -73,10 +70,10 @@ export abstract class SubAgent<
   static spec: SubAgentSpec<never, never>;
 
   override maxSteps = Infinity;
-  /** Why only the work budget is lifted: see `../agent/session.ts`. */
+  /** Why only the work budget is lifted: see `../session.ts`. */
   override chatRecovery = { maxRecoveryWork: Infinity };
   override contextOverflow = { reactive: true };
-  /** A turn's reasoning is not stored — see `../agent/history.ts`. */
+  /** A turn's reasoning is not stored — see `../history.ts`. */
   override sendReasoning = SEND_REASONING;
 
   /**
@@ -108,7 +105,7 @@ export abstract class SubAgent<
     await super.onStart();
   }
 
-  /** Context overflow and nothing else: {@link file://../agent/session.ts ThinkSessionAgent} says why, and what it costs. */
+  /** Context overflow and nothing else: {@link file://../session.ts ThinkSessionAgent} says why, and what it costs. */
   override classifyChatError(error: unknown) {
     return defaultContextOverflowClassifier(error);
   }

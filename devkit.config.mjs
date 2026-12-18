@@ -42,10 +42,6 @@ export default {
      * presence is what turns the own-directory rule on for this package.
      */
     buildsOn: {
-      // Think's model catalog and scripted model are Think's: the session's
-      // own modules, reached for the types they share.
-      "./think/model": ["./think"],
-      "./think/testing": ["./think"],
       // The image's entrypoint shares the object's constants and its session wire.
       "./sandbox/daemon": ["./sandbox"],
       // The fake container a spec runs a sandbox over: the object's constants.

@@ -11,11 +11,7 @@
  * spec drives a session with are `/think/testing`.
  */
 
-export {
-  THINK_HARNESS,
-  thinkHarness,
-  type SessionClass
-} from "./harness.js";
+export { THINK_HARNESS, thinkHarness, type SessionClass } from "./harness.js";
 export { ThinkSessionAgent, type SessionTurnMetadata } from "./session.js";
 
 export { MEMORY_FILE } from "./memory.js";

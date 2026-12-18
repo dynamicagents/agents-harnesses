@@ -374,7 +374,7 @@ describe("a session cut before a run's next turn", () => {
 
 /**
  * The link to a run's transcript is the step agent's to post, on the run's
- * first note (`./harness.spec.ts`), so the session writes the note alone.
+ * first note (agents-core's harness spec), so the session writes the note alone.
  */
 describe("a sub-agent's note", () => {
   it("is the run's note and nothing else", async () => {

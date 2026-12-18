@@ -167,11 +167,11 @@ interface NotesJob {
 /**
  * A `think` harness session: one Think conversation per A2A context, a facet
  * of the identity's step agent, named by the context's hash. It implements
- * {@link file://../contract/harness.ts HarnessSession}, and knows nothing of
+ * agents-core's `HarnessSession`, and knows nothing of
  * step jobs: what an input is for rides in its metadata, and what a run did
  * goes back to the operation's `reportTo` as numbered events.
  *
- * These rules hold it, beside the run ledger's own (`../harness/session-runs.ts`):
+ * These rules hold it, beside those of the run ledger (agents-core's `SessionRuns`):
  *
  *  - **A run outlives its turns.** Its first turn takes the input that started
  *    it, each later one takes the inbox, and a detached sub-agent's result is a
@@ -190,7 +190,7 @@ interface NotesJob {
  *    tools are refused, and it stops at its next step.
  *  - **A run reads its identity as the run began.** Its first turn takes the
  *    Definition, the shared memory and the auth kind from its `reportTo`
- *    ({@link file://../contract/identity.ts HarnessIdentity}); every later
+ *    (agents-core's `HarnessIdentity`); every later
  *    turn of it, a recovered one included, reads that same snapshot. The
  *    Definition's soul is the system prompt, its skills are Think's, and its
  *    MCP servers are connected here.
@@ -350,7 +350,7 @@ export abstract class ThinkSessionAgent<
    * }
    * ```
    *
-   * {@link file://../subagent/subagent.ts SubAgent} answers this the same way,
+   * {@link file://./subagent/subagent.ts SubAgent} answers this the same way,
    * for the same reason.
    */
   override classifyChatError(error: unknown) {
@@ -683,7 +683,7 @@ export abstract class ThinkSessionAgent<
 
   /**
    * Record an ask from a tool this session's model does not hold (see
-   * {@link file://../contract/harness.ts HarnessSession.ask}); `think`'s own
+   * agents-core's `HarnessSession.ask`); `think`'s own
    * `ask_user` records its asks inside the turn.
    */
   async ask(askId: string, ask: HarnessAsk): Promise<AskReceipt> {

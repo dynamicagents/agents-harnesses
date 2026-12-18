@@ -14,7 +14,7 @@ import type { Sql, Transaction } from "./sql.js";
  * calls synchronously (the system prompt, a context block) has it at hand.
  *
  * `CREATE TABLE IF NOT EXISTS`: the schema may only grow in ways that
- * statement covers (see `./step-jobs.ts`).
+ * statement covers, as with agents-core's own ledgers.
  */
 
 /** A server core connected for the Definition, under the id it chose. */

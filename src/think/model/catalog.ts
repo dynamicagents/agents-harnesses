@@ -79,7 +79,7 @@ const NO_VENDOR_KEY = "unused";
  * hands to `classifyChatError`, whose answer here covers context overflow alone.
  * So the turn ends, its step job fails, and the work carries on through the
  * workflow's retry of that step rather than through a continuation that keeps
- * the partial answer. {@link file://../agent/session.ts ThinkSessionAgent.classifyChatError}
+ * the partial answer. {@link file://../session.ts ThinkSessionAgent.classifyChatError}
  * is where that is stated and where a consumer widens it.
  *
  * So a bare `"openai/..."` string returned from `getModel()` is not the model
@@ -153,7 +153,7 @@ function openAIModelOf(slug: string): string | undefined {
  * and send the next step a reference to it, into whichever OpenAI organization
  * AI Gateway billed. Off, the provider asks for the reasoning encrypted and
  * sends it back by value, which is what a step's tool loop needs. No reasoning
- * outlives its turn anyway: see {@link file://../agent/history.ts}.
+ * outlives its turn anyway: see {@link file://../history.ts}.
  */
 function openAIDefaults(sessionAffinity?: string): LanguageModelMiddleware {
   return {
