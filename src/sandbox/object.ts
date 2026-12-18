@@ -181,6 +181,8 @@ export abstract class SandboxObjectBase<
   #runtimePreparing: Promise<void> | undefined;
   /** Commands, file calls and submissions under way: each holds the container up. */
   #running = 0;
+  /** The install being decided, until it is launched or settled. */
+  #admitting: Promise<void> | null = null;
   /** A stop under way. Work that would start the container waits it out. */
   #stopping: Promise<unknown> | undefined;
   /** Reclaimed: its storage is gone, and this instance is about to be. */
@@ -973,8 +975,34 @@ export abstract class SandboxObjectBase<
    * The install, in a container already prepared. One at a time: package
    * managers in one tree race, and the checkpoint after the last must not
    * catch another still writing. A second checkout waits its turn.
+   *
+   * Deciding is one at a time too. It probes the container, which lets another
+   * call in before the install is stored as running, and that call would read
+   * none running and launch a second. The next queued install is admitted once
+   * this admission has ended, never inside it, or it would wait on itself.
    */
   async #beginInstall(target: InstallTarget): Promise<InstallState> {
+    while (this.#admitting) await this.#admitting;
+    const admitted = this.#admitInstall(target);
+    const mine = admitted.then(
+      () => undefined,
+      () => undefined
+    );
+    this.#admitting = mine;
+    let state: InstallState;
+    try {
+      state = await admitted;
+    } finally {
+      if (this.#admitting === mine) this.#admitting = null;
+    }
+    // Installed nothing: the next in the queue starts now. A launched install
+    // starts it when its poll finds it ended.
+    if (state.state !== "running") await this.#nextInstall(false);
+    return state;
+  }
+
+  /** Decide `target`'s install and launch it, or queue it behind one running. */
+  async #admitInstall(target: InstallTarget): Promise<InstallState> {
     const current = await this.ctx.storage.get<InstallState>(INSTALL_KEY);
     if (current?.state === "running") {
       const armed = await this.ctx.storage.get<ArmedInstall>(INSTALL_ARMED_KEY);
@@ -1000,7 +1028,6 @@ export abstract class SandboxObjectBase<
         reason: resolution.reason
       };
       await this.ctx.storage.put(INSTALL_KEY, skipped);
-      await this.#nextInstall(false);
       return skipped;
     }
     // What this disk already holds needs no install: a fetch that moved no
@@ -1023,7 +1050,6 @@ export abstract class SandboxObjectBase<
         ms: 0
       };
       await this.ctx.storage.put(INSTALL_KEY, current);
-      await this.#nextInstall(false);
       return current;
     }
     // Unmarked while it runs, so an install cut short leaves no tree that

@@ -352,6 +352,34 @@ describe("checkouts and installs", () => {
     expect(reads.length).toBeGreaterThan(0);
     for (const read of reads) expect(read).toMatch(/^\/usr\/bin\/setpriv /);
   });
+
+  it("installs one checkout at a time when asked for two at once", async () => {
+    const sandbox = freshSandbox("together");
+    await sandbox.answer("cat ", "{}");
+    const installs = async () =>
+      joined((await sandbox.fake()).execs).filter((cmd) =>
+        cmd.includes("timeout --kill-after=10 1200 ")
+      );
+    // The first call decides by probing the container, and is held there:
+    // it has read no install running and recorded none yet.
+    await sandbox.holdExec("test -e /workspace/a/");
+    const first = sandbox.startInstall({ dir: "/workspace/a" });
+    await eventually(
+      () => sandbox.fake(),
+      (fake) =>
+        joined(fake.execs).some((cmd) => cmd.includes("test -e /workspace/a/"))
+    );
+    const second = sandbox.startInstall({ dir: "/workspace/b" });
+    // Long enough for the second to launch, were it let in.
+    await eventually(installs, (launched) => launched.length > 0, 1_000);
+    await sandbox.freeExec();
+
+    expect((await first).state).toBe("running");
+    expect(await second).toEqual(await first);
+    const launched = await installs();
+    expect(launched).toHaveLength(1);
+    expect(launched[0]).toContain("/workspace/a");
+  });
 });
 
 describe("egress", () => {
