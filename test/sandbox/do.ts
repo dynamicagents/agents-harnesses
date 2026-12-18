@@ -5,10 +5,9 @@ import type { HarnessEvent } from "@dynamicagents/agents-core";
 import type {
   TestIdentity,
   TestSandboxDO,
-  TestSandboxGitDO,
   TestSandboxHttpsDO,
   TestSessionDO
-} from "../worker.js";
+} from "./worker.js";
 import { sessionSandboxName } from "../../src/sandbox/name.js";
 
 // Cast, because this package generates no ambient `Env` (the devkit's
@@ -17,7 +16,6 @@ import { sessionSandboxName } from "../../src/sandbox/name.js";
 const bindings = env as unknown as {
   TEST_SANDBOX: DurableObjectNamespace<TestSandboxDO>;
   TEST_SANDBOX_HTTPS: DurableObjectNamespace<TestSandboxHttpsDO>;
-  TEST_SANDBOX_GIT: DurableObjectNamespace<TestSandboxGitDO>;
   TEST_SESSION: DurableObjectNamespace<TestSessionDO>;
   // The same surface as `TestSessionDO`, over Codex's driver and fake.
   TEST_CODEX_SESSION: DurableObjectNamespace<TestSessionDO>;
@@ -30,9 +28,6 @@ export const { freshStub: freshSandbox } = makeDoHelpers<TestSandboxDO>(
 );
 export const { freshStub: freshHttpsSandbox } =
   makeDoHelpers<TestSandboxHttpsDO>(bindings.TEST_SANDBOX_HTTPS);
-export const { freshStub: freshGitSandbox } = makeDoHelpers<TestSandboxGitDO>(
-  bindings.TEST_SANDBOX_GIT
-);
 
 /** Which CLI a session sandbox runs: each binds its own test object. */
 export type TestCli = "claude-code" | "codex";

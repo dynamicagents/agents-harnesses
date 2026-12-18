@@ -1,4 +1,4 @@
-import type { NoteData } from "@dynamicagents/agents-core/subagent";
+import type { NoteData } from "../sandbox/note.js";
 import {
   initCard,
   resultCard,

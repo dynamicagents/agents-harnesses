@@ -1,61 +1,47 @@
-import {
-  DurableObject,
-  type WorkflowEvent,
-  type WorkflowStep
-} from "cloudflare:workers";
+import type { WorkflowEvent, WorkflowStep } from "cloudflare:workers";
 import {
   HITL_APPROVE_OPTION_ID,
   HITL_REJECT_OPTION_ID
 } from "@dynamicagents/g2a-protocol";
-import {
-  installScheduler,
-  type LifecycleJobContext
-} from "../src/alarm/index.js";
 import type { TaskState } from "@a2a-js/sdk";
-import { Agent, getAgentByName } from "agents";
 import type { ThinkModel, ThinkSubmissionInspection } from "@cloudflare/think";
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
-import { handleArtifactRoute } from "../src/artifacts/route.js";
-import type { AgentManifest } from "../src/a2a/card.js";
-import type { CoreEnv } from "../src/env.js";
-import { StepAgent } from "../src/agent/agent.js";
-import { ThinkSessionAgent } from "../src/agent/session.js";
 import {
-  RUN_ABORTED,
+  sha256Hex,
+  type CoreEnv,
+  type DefinitionDefaults,
   type Harness,
-  type HarnessAddress,
   type HarnessEvent,
-  type HarnessEventSink,
   type HarnessInput,
-  type OperationResult,
-  type Receipt,
-  type SubmitOptions,
-  type AskReceipt,
-  type HarnessAsk
-} from "../src/contract/harness.js";
-import type {
-  DefinitionDefaults,
-  HarnessSnapshot
-} from "../src/contract/identity.js";
-import { sha256Hex } from "../src/digest.js";
-import { TaskHost, type A2ACopy } from "../src/task/host.js";
-import { TaskWorkflow, type TaskStep } from "../src/workflow/workflow.js";
-import type {
-  JobEvent,
-  PipelineResult,
-  Reconcile,
-  StepJob,
-  TaskParams
-} from "../src/workflow/types.js";
-import type { SubAgentSpec } from "../src/contract/subagent.js";
+  type HarnessSnapshot,
+  type SubmitOptions
+} from "@dynamicagents/agents-core";
+import type { AgentManifest } from "@dynamicagents/agents-core/a2a";
+import { StepAgent, ASKED } from "@dynamicagents/agents-core/agent";
+import { TaskHost, type A2ACopy } from "@dynamicagents/agents-core/task";
+import {
+  OneStepWorkflow,
+  TaskWorkflow,
+  type JobEvent,
+  type PipelineResult,
+  type Reconcile,
+  type StepJob,
+  type TaskParams,
+  type TaskStep
+} from "@dynamicagents/agents-core/workflow";
+import {
+  createA2AWorker,
+  defineAgent
+} from "@dynamicagents/agents-core/worker";
+import { thinkHarness } from "../../src/think/harness.js";
+import { ThinkSessionAgent } from "../../src/think/session.js";
+import type { SubAgentSpec } from "../../src/think/subagent/contract.js";
 import {
   NOTE_MILESTONE,
   SubAgent,
   type SubAgentClass
-} from "../src/subagent/subagent.js";
-import { createA2AWorker, defineAgent } from "../src/worker/index.js";
-import { ASKED } from "../src/agent/tools.js";
+} from "../../src/think/subagent/subagent.js";
 import {
   askApproval,
   askForm,
@@ -64,20 +50,24 @@ import {
   scriptedModel,
   type MockStep,
   type ModelTurnView
-} from "../src/testing/mock-model.js";
-import { TEST_TENANT } from "../src/testing/auth.js";
+} from "../../src/think/testing/mock-model.js";
 
 /**
- * The Worker under test.
+ * The tenant `createAgentHarness` signs for unless told another: core's
+ * `/testing` default, which it does not export.
+ */
+export const TEST_TENANT = "main";
+
+/**
+ * The `think` half of the Worker under test (`test/worker.ts`).
  *
- * `@dynamicagents/agents-core` is a library, not a Worker — but a Think agent only
- * runs inside workerd. So this is the minimal host that gives the pool
- * something to bind: a task host, the pipeline it runs, step agents on a
- * rule-based model, a sub-agent they await, one they detach, and core's
- * `Artifacts` object.
+ * A Think session only runs inside workerd, under a step agent. So this is
+ * the minimal host that gives the pool something to bind: a task host, the
+ * pipeline it runs, step agents on the `think` harness over a rule-based
+ * model, a sub-agent they await, and one they detach.
  *
- * Deliberately thin. Anything richer belongs in an app on this package, where a real agent
- * is the thing being tested rather than the lifecycle.
+ * Deliberately thin. Anything richer belongs in an app on this package, where
+ * a real agent is the thing being tested rather than the harness.
  */
 
 export interface TestEnv extends CoreEnv {
@@ -90,12 +80,9 @@ export interface TestEnv extends CoreEnv {
    * Test-only, from `vitest.config.ts`: a session made top-level, for a spec
    * that drives one directly rather than through a step agent.
    */
-  TEST_SESSION: DurableObjectNamespace<TestSession>;
+  THINK_SESSION: DurableObjectNamespace<TestSession>;
   TEST_TASK: Workflow<TaskParams>;
   TEST_BAD_TASK: Workflow<TaskParams>;
-  FAKE_HOST: DurableObjectNamespace<FakeHost>;
-  FAKE_AGENT: DurableObjectNamespace<FakeAgent>;
-  FAKE_SESSION: DurableObjectNamespace<FakeSession>;
   THINK_HOST: DurableObjectNamespace<ThinkHost>;
   NO_MEMORY_HOST: DurableObjectNamespace<NoMemoryHost>;
   NO_MEMORY_AGENT: DurableObjectNamespace<NoMemoryAgent>;
@@ -1062,7 +1049,7 @@ export class TestAgent extends StepAgent<TestEnv> {
   }
 
   protected harness(): Harness {
-    return this.thinkHarness(this.sessionClass);
+    return thinkHarness(this, this.sessionClass);
   }
 
   /** A context's session, for what a spec reads of it. */
@@ -1602,360 +1589,6 @@ export class TestTask extends TaskWorkflow<TestEnv> {
   }
 }
 
-// --- the fake harness --------------------------------------------------------
-
-/** One numbered event, with whether it went out. */
-interface FakeEventRow {
-  seq: number;
-  event_json: string;
-  sent: number;
-}
-
-/**
- * A harness scripted by its inputs' text, for what a step agent does with a
- * run whatever loop runs it (`src/agent/harness.spec.ts`):
- *
- *  - `hold:<k>`: the run stays busy until {@link FakeSession.release}`(k)`;
- *  - `ask:<question>`: the run asks it, and stays busy until the next input;
- *  - `note:<a>|<b>`: the run notes each, keyed by its text, then as below;
- *  - anything else: taken in, answering every question the run asked.
- *
- * An input to a busy session folds into its run at once. A run ends once it
- * holds nothing and asks nothing, `done` with the texts it took in, one per
- * line. Its events are pushed through a queue, as the `think` session's are.
- */
-export class FakeSession extends Agent<TestEnv> {
-  #ensure(): void {
-    this.sql`CREATE TABLE IF NOT EXISTS fake_ops (
-      operation_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, text TEXT NOT NULL,
-      at INTEGER NOT NULL)`;
-    this.sql`CREATE TABLE IF NOT EXISTS fake_runs (
-      run_id TEXT PRIMARY KEY, running INTEGER NOT NULL,
-      holds_json TEXT NOT NULL, asks INTEGER NOT NULL)`;
-    this.sql`CREATE TABLE IF NOT EXISTS fake_events (
-      seq INTEGER PRIMARY KEY, event_json TEXT NOT NULL,
-      sent INTEGER NOT NULL DEFAULT 0)`;
-    this.sql`CREATE TABLE IF NOT EXISTS fake_meta (
-      k TEXT PRIMARY KEY, v TEXT NOT NULL)`;
-    this.sql`CREATE TABLE IF NOT EXISTS fake_drops (seq INTEGER PRIMARY KEY)`;
-    this.sql`CREATE TABLE IF NOT EXISTS fake_refused (
-      operation_id TEXT PRIMARY KEY)`;
-    this.sql`CREATE TABLE IF NOT EXISTS fake_asks (ask_id TEXT PRIMARY KEY)`;
-  }
-
-  /** An ask from outside the run's loop: it keeps the run busy, as `ask:` does. */
-  async ask(askId: string, ask: HarnessAsk): Promise<AskReceipt> {
-    this.#ensure();
-    const runId = this.#running();
-    if (runId === null) {
-      return { asked: false, reason: "no run is in progress to ask from" };
-    }
-    const fresh = this.ctx.storage.transactionSync(() => {
-      if (this.sql`SELECT 1 FROM fake_asks WHERE ask_id = ${askId}`.length) {
-        return false;
-      }
-      this.sql`INSERT INTO fake_asks VALUES (${askId})`;
-      this.sql`UPDATE fake_runs SET asks = asks + 1 WHERE run_id = ${runId}`;
-      this.#event({ type: "ask", runId, askId, ask });
-      return true;
-    });
-    if (fresh) await this.#queuePush();
-    return { asked: true };
-  }
-
-  async submit(input: HarnessInput, options: SubmitOptions): Promise<Receipt> {
-    this.#ensure();
-    const { operationId } = options;
-    const receipt = { operationId, session: this.name };
-    const seen = this.sql`
-      SELECT 1 FROM fake_ops WHERE operation_id = ${operationId}
-      UNION SELECT 1 FROM fake_refused WHERE operation_id = ${operationId}`;
-    if (seen.length > 0) return { ...receipt, accepted: false };
-    const text = input.parts.map((p) => p.text).join("");
-    this.ctx.storage.transactionSync(() => {
-      this.sql`INSERT OR REPLACE INTO fake_meta VALUES
-        ('report_to', ${JSON.stringify(options.reportTo)})`;
-      let runId = this.#running();
-      if (runId === null) {
-        runId = crypto.randomUUID();
-        this.sql`INSERT INTO fake_runs VALUES (${runId}, 1, '[]', 0)`;
-        this.#event({ type: "run-start", runId, operations: [operationId] });
-      } else {
-        this.#event({ type: "fold", runId, operationId });
-      }
-      this.sql`INSERT INTO fake_ops VALUES
-        (${operationId}, ${runId}, ${text}, ${Date.now()})`;
-      const hold = after(text, "hold:");
-      const ask = after(text, "ask:");
-      for (const note of after(text, "note:")?.split("|") ?? []) {
-        this.#event({
-          type: "note",
-          runId,
-          key: note,
-          label: "Fake",
-          text: note,
-          at: Date.now()
-        });
-      }
-      if (hold !== undefined) {
-        this.#setHolds(runId, [...this.#holds(runId), hold]);
-      } else if (ask !== undefined) {
-        this.sql`UPDATE fake_runs SET asks = asks + 1 WHERE run_id = ${runId}`;
-        this.#event({
-          type: "ask",
-          runId,
-          askId: operationId,
-          ask: { questions: [{ question: ask }] }
-        });
-      } else {
-        this.sql`UPDATE fake_runs SET asks = 0 WHERE run_id = ${runId}`;
-      }
-      this.#endIfDone(runId);
-    });
-    await this.#queuePush();
-    return { ...receipt, accepted: true };
-  }
-
-  async abort(operationId?: string): Promise<void> {
-    this.#ensure();
-    this.ctx.storage.transactionSync(() => {
-      const runId = operationId
-        ? (this.sql<{ run_id: string }>`
-            SELECT run_id FROM fake_ops
-            WHERE operation_id = ${operationId}`[0]?.run_id ?? null)
-        : this.#running();
-      if (operationId && runId === null) {
-        this.sql`INSERT OR IGNORE INTO fake_refused VALUES (${operationId})`;
-      }
-      if (runId === null || runId !== this.#running()) return;
-      this.#end(runId, { status: "unanswered", reason: RUN_ABORTED });
-    });
-    await this.#queuePush();
-  }
-
-  async events(query: {
-    after: number;
-    limit?: number;
-  }): Promise<HarnessEvent[]> {
-    this.#ensure();
-    return this.sql<FakeEventRow>`
-      SELECT * FROM fake_events WHERE seq > ${query.after}
-      ORDER BY seq LIMIT ${query.limit ?? 100}`.map(
-      (r) => JSON.parse(r.event_json) as HarnessEvent
-    );
-  }
-
-  async compact(): Promise<{ compacted: boolean; reason?: string }> {
-    this.#ensure();
-    return this.#running() === null
-      ? { compacted: true }
-      : { compacted: false, reason: "a run is in progress" };
-  }
-
-  /** Let go of `hold:<key>`: the run ends if nothing else keeps it. */
-  async release(key: string): Promise<void> {
-    this.#ensure();
-    this.ctx.storage.transactionSync(() => {
-      const runId = this.#running();
-      if (runId === null) return;
-      this.#setHolds(
-        runId,
-        this.#holds(runId).filter((k) => k !== key)
-      );
-      this.#endIfDone(runId);
-    });
-    await this.#queuePush();
-  }
-
-  /** Report event `seq` sent without sending it. Durable: set it first. */
-  async drop(seq: number): Promise<void> {
-    this.#ensure();
-    this.sql`INSERT OR IGNORE INTO fake_drops VALUES (${seq})`;
-  }
-
-  /** Delete the events before `seq`, as a sweep of ended runs would. */
-  async debugSweepBefore(seq: number): Promise<void> {
-    this.#ensure();
-    this.sql`DELETE FROM fake_events WHERE seq < ${seq}`;
-  }
-
-  /** Every event, and which went out. */
-  async debugEvents(): Promise<string> {
-    this.#ensure();
-    return JSON.stringify(
-      this.sql<FakeEventRow>`SELECT * FROM fake_events ORDER BY seq`.map(
-        (r) => ({ ...(JSON.parse(r.event_json) as object), sent: r.sent })
-      )
-    );
-  }
-
-  async pushFakeEvents(): Promise<void> {
-    this.#ensure();
-    const owed = this.sql<FakeEventRow>`
-      SELECT * FROM fake_events WHERE sent = 0 ORDER BY seq`;
-    if (owed.length === 0) return;
-    const dropped = new Set(
-      this.sql<{ seq: number }>`SELECT seq FROM fake_drops`.map((r) => r.seq)
-    );
-    const sending = owed.filter((r) => !dropped.has(r.seq));
-    if (sending.length > 0) {
-      const to = JSON.parse(
-        this.sql<{ v: string }>`
-          SELECT v FROM fake_meta WHERE k = 'report_to'`[0]!.v
-      ) as HarnessAddress;
-      const sink = (await getAgentByName(
-        (this.env as unknown as Record<string, DurableObjectNamespace<Agent>>)[
-          to.binding
-        ]!,
-        to.name
-      )) as unknown as HarnessEventSink;
-      await sink.harnessEvents(
-        this.name,
-        sending.map((r) => JSON.parse(r.event_json) as HarnessEvent)
-      );
-    }
-    for (const r of owed) {
-      this.sql`UPDATE fake_events SET sent = 1 WHERE seq = ${r.seq}`;
-    }
-  }
-
-  async #queuePush(): Promise<void> {
-    await this.queue("pushFakeEvents", {}, { id: "fake-events" });
-  }
-
-  #running(): string | null {
-    return (
-      this.sql<{ run_id: string }>`
-        SELECT run_id FROM fake_runs WHERE running = 1`[0]?.run_id ?? null
-    );
-  }
-
-  #holds(runId: string): string[] {
-    return JSON.parse(
-      this.sql<{ holds_json: string }>`
-        SELECT holds_json FROM fake_runs WHERE run_id = ${runId}`[0]!.holds_json
-    ) as string[];
-  }
-
-  #setHolds(runId: string, holds: string[]): void {
-    this.sql`UPDATE fake_runs SET holds_json = ${JSON.stringify(holds)}
-      WHERE run_id = ${runId}`;
-  }
-
-  #endIfDone(runId: string): void {
-    const asks = this.sql<{ asks: number }>`
-      SELECT asks FROM fake_runs WHERE run_id = ${runId}`[0]!.asks;
-    if (asks > 0 || this.#holds(runId).length > 0) return;
-    const text = this.sql<{ text: string }>`
-      SELECT text FROM fake_ops WHERE run_id = ${runId} ORDER BY at, rowid`
-      .map((r) => r.text)
-      .join("\n");
-    this.#end(runId, { status: "done", text });
-  }
-
-  #end(runId: string, outcome: OperationResult): void {
-    this.sql`UPDATE fake_runs SET running = 0 WHERE run_id = ${runId}`;
-    const operations = this.sql<{ operation_id: string }>`
-      SELECT operation_id FROM fake_ops WHERE run_id = ${runId}
-      ORDER BY at, rowid`.map((r) => r.operation_id);
-    this.#event({
-      type: "run-end",
-      runId,
-      operations,
-      withdrawn: [],
-      outcome
-    });
-  }
-
-  #event(event: DistributiveOmit<HarnessEvent, "seq">): void {
-    const seq =
-      (this.sql<{ n: number | null }>`
-        SELECT MAX(seq) AS n FROM fake_events`[0]?.n ?? 0) + 1;
-    this.sql`INSERT INTO fake_events (seq, event_json)
-      VALUES (${seq}, ${JSON.stringify({ seq, ...event })})`;
-  }
-}
-
-type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
-  ? Omit<T, K>
-  : never;
-
-/** A step agent on the fake harness: a context's session is a top-level one. */
-export class FakeAgent extends StepAgent<TestEnv> {
-  protected readonly memory = true;
-
-  protected definitionDefaults(): DefinitionDefaults {
-    return { soul: TEST_SOUL };
-  }
-
-  /** Deploy the fake harness under another kind, as a tenant's code could. */
-  async debugSetHarnessKind(kind: string): Promise<void> {
-    this.sql`CREATE TABLE IF NOT EXISTS test_harness_kind (kind TEXT NOT NULL)`;
-    this.sql`DELETE FROM test_harness_kind`;
-    this.sql`INSERT INTO test_harness_kind VALUES (${kind})`;
-  }
-
-  /** The harness kind this identity is pinned to. */
-  async debugPinned(): Promise<string | null> {
-    return this.harnessPin.kind();
-  }
-
-  /** Forget the pin, as an identity from before there was one has none. */
-  async debugUnpin(): Promise<void> {
-    this.harnessPin.kind();
-    this.sql`DELETE FROM da_harness_pin`;
-  }
-
-  /** Every context the fake harness was asked to open, in order. */
-  async debugOpened(): Promise<string[]> {
-    this.sql`CREATE TABLE IF NOT EXISTS test_opened (context_id TEXT NOT NULL)`;
-    return this.sql<{ context_id: string }>`
-      SELECT context_id FROM test_opened ORDER BY rowid`.map(
-      (r) => r.context_id
-    );
-  }
-
-  protected harness(): Harness {
-    this.sql`CREATE TABLE IF NOT EXISTS test_harness_kind (kind TEXT NOT NULL)`;
-    const kind =
-      this.sql<{ kind: string }>`SELECT kind FROM test_harness_kind`[0]?.kind ??
-      "fake";
-    return {
-      kind,
-      session: async (contextId) => {
-        this
-          .sql`CREATE TABLE IF NOT EXISTS test_opened (context_id TEXT NOT NULL)`;
-        this.sql`INSERT INTO test_opened VALUES (${contextId})`;
-        const name = fakeSessionName(this.name, contextId);
-        const stub = () => getAgentByName(this.env.FAKE_SESSION, name);
-        return {
-          name,
-          submit: async (input, options) =>
-            (await stub()).submit(input, options),
-          abort: async (operationId) => (await stub()).abort(operationId),
-          events: async (query) => (await stub()).events(query),
-          compact: async () => (await stub()).compact(),
-          ask: async (askId, ask) => (await stub()).ask(askId, ask)
-        };
-      }
-    };
-  }
-}
-
-/** Where a {@link FakeAgent} runs a context: what a spec reaches it by. */
-export function fakeSessionName(callerKey: string, contextId: string): string {
-  return `${callerKey}:${contextId}`;
-}
-
-/** A tenant on the default workflow and the fake harness. */
-export class FakeHost extends TaskHost<TestEnv> {
-  protected readonly copy = COPY;
-  protected readonly workflowBinding = "ONE_STEP_TASK";
-  protected readonly hostBinding = "FAKE_HOST";
-  protected readonly stepAgentBinding = "FAKE_AGENT";
-  protected readonly reconcile = RECONCILE;
-}
-
 /** A tenant on the default workflow and the `think` harness. */
 export class ThinkHost extends TaskHost<TestEnv> {
   protected readonly copy = COPY;
@@ -1975,7 +1608,7 @@ export class NoMemoryHost extends TaskHost<TestEnv> {
 }
 
 /** The default workflow, bound once for every tenant that runs on it. */
-export { OneStepWorkflow } from "../src/workflow/one-step.js";
+export { OneStepWorkflow };
 
 /** A pipeline that inherits `run()`: the constructor refuses it. */
 export class NoRunTask extends TaskWorkflow<TestEnv> {
@@ -1985,8 +1618,8 @@ export class NoRunTask extends TaskWorkflow<TestEnv> {
 }
 
 const manifest: AgentManifest = {
-  name: "da-core-test",
-  description: "core's lifecycle test agent",
+  name: "da-harnesses-test",
+  description: "the think harness's test agent",
   version: "0.1.0",
   capabilities: { streaming: false, pushNotifications: true, extensions: [] },
   defaultInputModes: ["text/plain"],
@@ -2000,22 +1633,16 @@ export const testHost = defineAgent({
   agent: (env: TestEnv) => env.TEST_HOST
 });
 
-/** The tenant on {@link FakeHost}. */
-export const FAKE_TENANT = "fake";
 /** The tenant on {@link ThinkHost}. */
 export const THINK_TENANT = "think";
 /** The tenant on {@link NoMemoryHost}. */
 export const NO_MEMORY_TENANT = "no-memory";
 
-const a2a = createA2AWorker<TestEnv>({
+/** The A2A edge, for `test/worker.ts` to serve. */
+export const a2a = createA2AWorker<TestEnv>({
   manifest,
   agents: [
     testHost,
-    defineAgent({
-      tenant: FAKE_TENANT,
-      manifest,
-      agent: (env: TestEnv) => env.FAKE_HOST
-    }),
     defineAgent({
       tenant: THINK_TENANT,
       manifest,
@@ -2028,64 +1655,3 @@ const a2a = createA2AWorker<TestEnv>({
     })
   ]
 });
-
-/**
- * {@link PlainScheduled} and {@link DelegatingScheduled}, plain Durable Objects
- * for the `/alarm` specs — and the difference between them is the test.
- *
- * A lifecycle installs its runtime handlers only where the host does not
- * already have one, silently — so "the host defines its own `alarm()`" and "the
- * host does not" are two different installations of the same code, and only one
- * of them can be checked by reading it. {@link PlainScheduled} is the first,
- * {@link DelegatingScheduled} the second.
- *
- * Both take host jobs as well as schedules, through the same `marks`: a job
- * carries its mark as the payload.
- */
-export class PlainScheduled extends DurableObject<Cloudflare.Env> {
-  /** In-memory, so a spec can see *that* a callback ran, not only its effect. */
-  readonly marks: string[] = [];
-
-  readonly wake = installScheduler(this, {
-    callbacks: {
-      mark: (payload: { at: string }) => {
-        this.marks.push(payload.at);
-      }
-    }
-  });
-
-  onJob({ job }: LifecycleJobContext): void {
-    this.marks.push((job.payload as { at: string }).at);
-  }
-}
-
-/** The shape the workspace object has: its own `alarm()`, delegating. */
-export class DelegatingScheduled extends DurableObject<Cloudflare.Env> {
-  readonly marks: string[] = [];
-  /** Proves the host's own handler still runs after the lifecycle takes over. */
-  ownAlarms = 0;
-
-  readonly wake = installScheduler(this, {
-    callbacks: {
-      mark: (payload: { at: string }) => {
-        this.marks.push(payload.at);
-      }
-    },
-    hostOwns: ["alarm"]
-  });
-
-  onJob({ job }: LifecycleJobContext): void {
-    this.marks.push((job.payload as { at: string }).at);
-  }
-
-  override async alarm(): Promise<void> {
-    this.ownAlarms += 1;
-    await this.wake.alarm();
-  }
-}
-
-export default {
-  async fetch(request: Request, env: TestEnv): Promise<Response> {
-    return (await handleArtifactRoute(request, env)) ?? a2a(request, env);
-  }
-} satisfies ExportedHandler<TestEnv>;

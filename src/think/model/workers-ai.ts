@@ -4,7 +4,7 @@ import {
   type LanguageModel,
   type LanguageModelMiddleware
 } from "ai";
-import type { AiEnv } from "../env.js";
+import type { AiEnv } from "@dynamicagents/agents-core";
 import type { GatewayLogFields } from "./gateway-log.js";
 import { workersAIToolCallIds } from "./tool-call-ids.js";
 

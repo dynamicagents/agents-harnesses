@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { getAgentByName } from "agents";
-import { createAgentHarness } from "../testing/harness.js";
+import { createAgentHarness } from "@dynamicagents/agents-core/testing";
 import worker, { THINK_TENANT, type TestEnv } from "../../test/worker.js";
 import { SessionSnapshot } from "./session-snapshot.js";
 

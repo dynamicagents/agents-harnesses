@@ -24,37 +24,35 @@ import {
   type SandboxObjectConfig,
   type SandboxUser,
   type SessionToolServer
-} from "../src/sandbox/index.js";
-// Its own module, not the barrel: that brings core and Think into this Worker.
-import { githubSandboxEgress } from "../src/repo-github/sandbox-egress.js";
-import { withControlSession } from "../src/sandbox/daemon/composite.js";
+} from "../../src/sandbox/index.js";
+import { withControlSession } from "../../src/sandbox/daemon/composite.js";
 import {
   sessionAdapter,
   type SessionDriver,
   type SessionSpawn
-} from "../src/sandbox/daemon/session-adapter.js";
-import { CLAUDE_CODE_PROMPT_CACHE_MS } from "../src/claude-code/cache.js";
-import { claudeCodeDriver } from "../src/claude-code/daemon/index.js";
-import { CODEX_PROMPT_CACHE_MS } from "../src/codex/cache.js";
-import { codexDriver } from "../src/codex/daemon/index.js";
-import { containerFor, fakeOf } from "./sandbox/fake-container.js";
-import { TEST_DEFINITION } from "./sandbox/definition.js";
-import { fakeClaudeSpawn } from "./sandbox/fake-claude.js";
-import { fakeCodexSpawn } from "./sandbox/fake-codex.js";
+} from "../../src/sandbox/daemon/session-adapter.js";
+import { CLAUDE_CODE_PROMPT_CACHE_MS } from "../../src/claude-code/cache.js";
+import { claudeCodeDriver } from "../../src/claude-code/daemon/index.js";
+import { CODEX_PROMPT_CACHE_MS } from "../../src/codex/cache.js";
+import { codexDriver } from "../../src/codex/daemon/index.js";
+import {
+  containerFor,
+  fakeOf
+} from "../../src/sandbox/testing/fake-container.js";
+import { TEST_DEFINITION } from "./definition.js";
+import { fakeClaudeSpawn } from "./fake-claude.js";
+import { fakeCodexSpawn } from "./fake-codex.js";
 import {
   emptyRecord,
   Holds,
   MemoryFs,
   type CliRecord
-} from "./sandbox/fake-cli.js";
+} from "./fake-cli.js";
 
 /**
- * The Worker under test.
- *
- * `@dynamicagents/agents-plugins` is a library, not a Worker, and this file carries no
- * plugin *composition*: that belongs to an app built on the package. The
- * sandboxes are here because `/sandbox` ships a Durable Object base class, so
- * the only way to exercise it is to bind a subclass, over a fake container.
+ * The sandboxes of the Worker under test (`test/worker.ts`). They are here
+ * because `/sandbox` ships a Durable Object base class, so the only way to
+ * exercise it is to bind a subclass, over a fake container.
  */
 
 /** Released by {@link TestSandboxDO.freeExec}. */
@@ -190,12 +188,6 @@ const PROBE_RULE: SandboxEgressRule = {
   }
 };
 
-/** GitHub's rule, as a sandbox running `sandboxRepoGit` carries it. */
-const GITHUB_RULE = githubSandboxEgress({
-  tokenBinding: "GITHUB_TOKEN",
-  push: { repos: ["dynamicagents/plugins"], branches: ["coding/*"] }
-});
-
 /**
  * Core's tool server as a session's egress hands it the scope: answers with
  * the scope it was given, the session object's own context read through it,
@@ -227,11 +219,7 @@ const TEST_TOOLS: SessionToolServer = {
 const SESSION_RULE = sessionEgress({ toolServer: TEST_TOOLS });
 
 /** The rules the test entrypoint serves: every rule a test sandbox may carry. */
-const TEST_RULES: readonly SandboxEgressRule[] = [
-  PROBE_RULE,
-  GITHUB_RULE,
-  SESSION_RULE
-];
+const TEST_RULES: readonly SandboxEgressRule[] = [PROBE_RULE, SESSION_RULE];
 
 /** The same, carrying {@link PROBE_RULE}. */
 export class TestSandboxHttpsDO extends TestSandboxDO {
@@ -241,17 +229,6 @@ export class TestSandboxHttpsDO extends TestSandboxDO {
 
   protected override rules(): SandboxEgressRule[] {
     return [PROBE_RULE];
-  }
-}
-
-/** The same, carrying {@link GITHUB_RULE}. */
-export class TestSandboxGitDO extends TestSandboxDO {
-  protected override self(): string {
-    return "TEST_SANDBOX_GIT";
-  }
-
-  protected override rules(): SandboxEgressRule[] {
-    return [GITHUB_RULE];
   }
 }
 
@@ -602,6 +579,3 @@ export class TestSandboxEgress extends WorkerEntrypoint<
   }
 }
 
-export default {
-  fetch: () => new Response("da-plugins test host", { status: 200 })
-} satisfies ExportedHandler<Cloudflare.Env>;

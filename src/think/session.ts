@@ -34,14 +34,14 @@ import {
   type ToolSet,
   type UIMessage
 } from "ai";
-import { SelfOrigin } from "../a2a/self-origin.js";
-import { readEntryDetail } from "../artifacts/detail.js";
-import { subagentNoteLabel } from "../artifacts/label.js";
+import { SelfOrigin } from "@dynamicagents/agents-core/a2a";
+import { readEntryDetail } from "@dynamicagents/agents-core/artifacts";
+import { subagentNoteLabel } from "./label.js";
 import {
   PluginSetupError,
   assemblePlugins,
   type AssembledPlugins
-} from "../contract/assemble.js";
+} from "./assemble.js";
 import {
   RUN_ABORTED,
   type AskReceipt,
@@ -50,44 +50,42 @@ import {
   type HarnessEvent,
   type HarnessInput,
   type Receipt,
-  type SubmitOptions
-} from "../contract/harness.js";
-import {
-  MEMORY_FILE,
+  type SubmitOptions,
   type HarnessIdentity,
   type McpServerEntry,
-  type MemoryWriteResult
-} from "../contract/identity.js";
-import type { AgentPlugin, PluginContext } from "../contract/plugin.js";
+  type MemoryWriteResult,
+  type CoreEnv
+} from "@dynamicagents/agents-core";
+import { MEMORY_FILE } from "./memory.js";
+import type { AgentPlugin, PluginContext } from "./plugin.js";
 import type {
   SubAgentSettleContext,
   SubAgentSpec
-} from "../contract/subagent.js";
-import type { CoreEnv } from "../env.js";
-import { TASK_RETENTION_MS } from "../ledger.js";
+} from "./subagent/contract.js";
 import {
   NOTE_MILESTONE,
   type NoteData,
   type SubAgentClass,
   type SubAgentEnvelope
-} from "../subagent/subagent.js";
+} from "./subagent/subagent.js";
 import { compaction, SEND_REASONING } from "./history.js";
 import {
+  ASKED,
+  ASK_USER_TOOL_NAME,
   IDENTITY_TOOLS,
   identityToolsFor,
   type IdentityToolTarget
-} from "./identity-tools.js";
+} from "@dynamicagents/agents-core/agent";
 import { latestRunId, readTurn } from "./outcome.js";
 import {
   pushSessionEvents,
   reportToStub,
-  SESSION_EVENT_PAGE
-} from "../harness/push.js";
-import { SessionRuns } from "../harness/session-runs.js";
+  SESSION_EVENT_PAGE,
+  SessionRuns,
+  TASK_RETENTION_MS
+} from "@dynamicagents/agents-core/harness";
 import { SessionSnapshot, type ConnectedServer } from "./session-snapshot.js";
 import {
-  ASKED,
-  ASK_USER_TOOL_NAME,
   askUserToolFor,
   searchHistoryTool,
   SEARCH_HISTORY_TOOL_NAME

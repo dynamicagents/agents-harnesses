@@ -1,12 +1,26 @@
-// From agents-core d9ab16a: src/agent/tools.ts
+import { tool, type Tool } from "ai";
+import { z } from "zod";
+import {
+  ASKED,
+  UNAPPROVABLE_ARTIFACT,
+  askUserInputSchema,
+  askUserTool,
+  type AskUserInput
+} from "@dynamicagents/agents-core/agent";
+
+/**
+ * The tools `think` gives every session beside the identity's: `ask_user`
+ * as the session offers it, and its search over the conversation's history.
+ * The `ask_user` tool itself, its schema and what it answers, are
+ * agents-core's, which a harness whose model asks through the tool server
+ * checks against too.
+ */
+
 const nonBlank = (label: string) =>
   z
     .string()
     .min(1)
     .regex(/\S/, { error: `${label} must not be blank` });
-
-
-}
 
 /**
  * `ask_user` as an agent offers it: each `artifact` checked when the model

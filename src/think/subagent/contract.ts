@@ -1,6 +1,6 @@
 import type { AgentToolLifecycleResult } from "agents";
 import type { FlexibleSchema } from "ai";
-import type { PluginContext } from "./plugin.js";
+import type { PluginContext } from "../plugin.js";
 
 /** What `prepare` is handed on the parent, before a run is dispatched. */
 export interface SubAgentPrepareContext<I, Env> {

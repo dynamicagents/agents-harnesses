@@ -1,11 +1,11 @@
-import type { HarnessAddress } from "../contract/harness.js";
-import {
-  MEMORY_FILE,
-  type DefinitionSkill,
-  type HarnessSnapshot,
-  type McpServerEntry
-} from "../contract/identity.js";
-import type { Sql, Transaction } from "../ledger.js";
+import type {
+  DefinitionSkill,
+  HarnessAddress,
+  HarnessSnapshot,
+  McpServerEntry
+} from "@dynamicagents/agents-core";
+import { MEMORY_FILE } from "./memory.js";
+import type { Sql, Transaction } from "./sql.js";
 
 /**
  * What a `think` session holds of its identity: the snapshot it took at the

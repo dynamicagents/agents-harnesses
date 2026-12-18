@@ -8,7 +8,7 @@ import type {
   TurnContext
 } from "@cloudflare/think";
 import type { UIMessage } from "ai";
-import { RUN_ABORTED, type HarnessEvent } from "../contract/harness.js";
+import { RUN_ABORTED, type HarnessEvent } from "@dynamicagents/agents-core";
 import type { TestEnv, TestSession } from "../../test/worker.js";
 
 /**
@@ -20,7 +20,7 @@ import type { TestEnv, TestSession } from "../../test/worker.js";
 const testEnv = env as unknown as TestEnv;
 
 function session() {
-  const ns = testEnv.TEST_SESSION;
+  const ns = testEnv.THINK_SESSION;
   return ns.get(ns.idFromName(`session:${crypto.randomUUID()}`));
 }
 
@@ -315,7 +315,7 @@ describe("a session cut before a run's next turn", () => {
     await runInDurableObject(stub, (_instance, state) => {
       state.abort("cut");
     }).catch(() => {});
-    const ns = testEnv.TEST_SESSION;
+    const ns = testEnv.THINK_SESSION;
     const fresh = ns.get(stub.id);
     await fresh.events({ after: 0 });
     return fresh;

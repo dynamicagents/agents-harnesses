@@ -11,15 +11,15 @@ import {
   clipEntryBody,
   type ArtifactEntryDetail,
   type EntryStatus
-} from "../artifacts/detail.js";
-import type { AgentPlugin, PluginContext } from "../contract/plugin.js";
+} from "@dynamicagents/agents-core/artifacts";
+import type { AgentPlugin, PluginContext } from "../plugin.js";
 import {
   assemblePlugins,
   type AssembledPlugins
-} from "../contract/assemble.js";
-import type { SubAgentSpec } from "../contract/subagent.js";
-import { compaction, SEND_REASONING } from "../agent/history.js";
-import { readRunSummary } from "../agent/outcome.js";
+} from "../assemble.js";
+import type { SubAgentSpec } from "./contract.js";
+import { compaction, SEND_REASONING } from "../history.js";
+import { readRunSummary } from "../outcome.js";
 
 /**
  * A sub-agent: its own Durable Object facet with its own messages, recovery and

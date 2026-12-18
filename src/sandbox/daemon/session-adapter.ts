@@ -13,7 +13,7 @@ import type {
   MemoryWrite,
   MemoryWriteResult
 } from "@dynamicagents/agents-core";
-import type { NoteData } from "@dynamicagents/agents-core/subagent";
+import type { NoteData } from "../note.js";
 import {
   COMPACT_OPERATION_PREFIX,
   SESSION_HOST,

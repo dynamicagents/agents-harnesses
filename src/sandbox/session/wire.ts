@@ -3,7 +3,7 @@ import type {
   HarnessAsk,
   MemoryFile
 } from "@dynamicagents/agents-core";
-import type { NoteData } from "@dynamicagents/agents-core/subagent";
+import type { NoteData } from "../note.js";
 
 /**
  * What a session sandbox and the daemon in its container must spell

@@ -14,20 +14,18 @@ import {
   TERMINAL_CALLBACK_STATES,
   type AgentHarness,
   type CapturedCallback
-} from "../testing/harness.js";
-import { TEST_TENANT } from "../testing/auth.js";
-import type { ArtifactEntry } from "../artifacts/events.js";
-import { decodeJwt } from "jose";
-import { handleArtifactRoute } from "../artifacts/route.js";
-import { signLink, type LinkClaims } from "../artifacts/link.js";
-import { artifactViewerUrl } from "../artifacts/path.js";
-import type { ArtifactsEnv } from "../env.js";
-import { askedVersion } from "./artifacts.js";
-import { ASKED, UNAPPROVABLE_ARTIFACT } from "./tools.js";
-import { RUN_ABORTED } from "../contract/harness.js";
-import type { StepJob, TaskParams } from "../workflow/types.js";
+} from "@dynamicagents/agents-core/testing";
+import {
+  handleArtifactRoute,
+  type ArtifactEntry,
+  type ArtifactsEnv
+} from "@dynamicagents/agents-core/artifacts";
+import { ASKED, UNAPPROVABLE_ARTIFACT } from "@dynamicagents/agents-core/agent";
+import { RUN_ABORTED } from "@dynamicagents/agents-core";
+import type { StepJob, TaskParams } from "@dynamicagents/agents-core/workflow";
 import worker, {
   COPY,
+  TEST_TENANT,
   EARLIER_NOTE_AT,
   type JobDebug,
   type TestAgent,
@@ -35,7 +33,7 @@ import worker, {
 } from "../../test/worker.js";
 
 /**
- * The step agent, driven end to end through core's real edge: every scenario
+ * A step agent on the `think` harness, driven end to end through core's real edge: every scenario
  * goes in as a gate-signed `SendMessage` to the host, runs as a one-step
  * pipeline's job on a test agent, and comes out as push callbacks. The agent is
  * read only for what a callback cannot carry: the job's ledger, its reports,
@@ -373,19 +371,6 @@ describe("a one-step task", () => {
     ).toEqual([TaskState.TASK_STATE_COMPLETED]);
   });
 
-  it("runs one job for a redelivered messageId", async () => {
-    const { harness } = harnessFor("redeliver");
-    using _ = harness.interceptGate();
-
-    const first = await sendAs(harness, "gk-m1", "echo:said once");
-    const second = await sendAs(harness, "gk-m1", "echo:said once");
-    expect(second).toBe(first);
-
-    await harness.waitForTerminal(first);
-    await pause(500);
-    expect(terminals(harness, first)).toHaveLength(1);
-  });
-
   it("fails a task when the turn errors, and its retry errors too", async () => {
     const { harness } = harnessFor("error");
     using _ = harness.interceptGate();
@@ -394,11 +379,6 @@ describe("a one-step task", () => {
     const failed = await harness.waitForTerminal(accepted.id);
     expect(failed.state).toBe("TASK_STATE_FAILED");
     expect(failed.text).toBe(COPY.failed);
-  });
-
-  it("answers an RPC on a cold host", async () => {
-    const { host } = harnessFor("cold");
-    await expect(host.getTask("no-such-task")).resolves.toBeNull();
   });
 
   /** Stored reasoning is counted toward compaction and read by nobody. */
@@ -654,40 +634,6 @@ describe("asking the caller", () => {
     }
   );
 
-  it("takes a typed answer in place of an option", async () => {
-    const { harness } = harnessFor("typed");
-    using _ = harness.interceptGate();
-
-    const accepted = await harness.send("ask:which one?");
-    const [parked] = await asked(harness, accepted.id);
-    await harness.answer(accepted.id, questionOf(parked).requestId, {
-      q1: { text: "neither, the third" }
-    });
-    expect((await harness.waitForTerminal(accepted.id)).text).toBe(
-      "neither, the third"
-    );
-  });
-
-  /**
-   * Anyone the gate lets answer may, so the turn is the gate's words, which say
-   * who answered the way every turn it sends does.
-   */
-  it("reads an answer in the gate's words, which say who gave it", async () => {
-    const { harness } = harnessFor("answered-by");
-    using _ = harness.interceptGate();
-
-    const accepted = await harness.send("ask:which one?");
-    const [parked] = await asked(harness, accepted.id);
-    const words = '<turn from="Bob" id="U2">the third</turn>';
-    await harness.answer(
-      accepted.id,
-      questionOf(parked).requestId,
-      { q1: { text: "the third" } },
-      { answeredBy: "U2", words }
-    );
-    expect((await harness.waitForTerminal(accepted.id)).text).toBe(words);
-  });
-
   it("asks several questions in one call, and reads every answer in one message", async () => {
     const { harness } = harnessFor("form");
     using _ = harness.interceptGate();
@@ -740,37 +686,6 @@ describe("asking the caller", () => {
       { words }
     );
     expect((await harness.waitForTerminal(accepted.id)).text).toBe(words);
-  });
-
-  it("ignores a reply naming a question this task never asked", async () => {
-    const { harness, debug } = harnessFor("foreign");
-    using _ = harness.interceptGate();
-
-    const accepted = await harness.send("ask:which one?");
-    await asked(harness, accepted.id);
-    await harness.answer(accepted.id, "another-question", {
-      q1: { optionIds: ["q1.o1"] }
-    });
-    await pause(500);
-
-    expect((await debug(accepted.id)).row?.open).toHaveLength(1);
-    expect(terminals(harness, accepted.id)).toHaveLength(0);
-  });
-
-  it("tells the model a question expired, and finishes on what it says", async () => {
-    const { harness, debug } = harnessFor("expire");
-    using _ = harness.interceptGate();
-
-    const accepted = await harness.send("ask:which one?");
-    const [parked] = await asked(harness, accepted.id);
-    await harness.timeout(accepted.id, questionOf(parked).requestId);
-
-    const done = await harness.waitForTerminal(accepted.id);
-    expect(done.state).toBe("TASK_STATE_COMPLETED");
-    expect(done.text).toBe(
-      'Nobody answered "which one?" before it expired. Go on without the answer, or ask again.'
-    );
-    expect((await debug(accepted.id)).row?.open).toEqual([]);
   });
 });
 
@@ -851,140 +766,6 @@ describe("asking the caller to approve an artifact", () => {
   });
 
   /**
-   * The person approves what they were shown. An edit landing while the
-   * question is out makes a new live version, and the approval stays on the
-   * one asked about.
-   */
-  it("approves the version it asked about, not one edited in since", async () => {
-    const { harness, stub } = harnessFor("approve-version");
-    using _ = harness.interceptGate();
-    const { artifact, version, ask } = await plan(stub);
-
-    const accepted = await harness.send(`approve-artifact:${ask}`);
-    const [parked] = await asked(harness, accepted.id);
-    const edited = await stub().artifactEdit("spec", {
-      artifact,
-      base_version: version,
-      edits: [{ old_text: "the plan", new_text: "a later plan" }]
-    });
-    expect(edited.ok).toBe(true);
-    await harness.answer(accepted.id, questionOf(parked).requestId, {
-      q1: { optionIds: ["approve"] }
-    });
-    await harness.waitForTerminal(accepted.id);
-
-    const read = await stub().artifactRead("spec", { artifact });
-    expect(read).toMatchObject({
-      ok: true,
-      approved: { version },
-      live: edited.ok ? edited.version : "",
-      text: "a later plan"
-    });
-  });
-
-  /**
-   * A workflow relays an answer again after a cut it cannot see past. Once
-   * the request is answered, the relay changes nothing, so a later approval
-   * keeps the mark.
-   */
-  it("keeps a later approval when an earlier answer is relayed again", async () => {
-    const { harness, stub } = harnessFor("approve-relay");
-    using _ = harness.interceptGate();
-    const { artifact, version, ask } = await plan(stub);
-    const approve: Record<string, HitlAnswer> = {
-      q1: { optionIds: ["approve"] }
-    };
-
-    const first = await harness.send(`approve-artifact:${ask}`);
-    const [parked] = await asked(harness, first.id);
-    await harness.answer(first.id, questionOf(parked).requestId, approve);
-    await harness.waitForTerminal(first.id);
-
-    const edited = await stub().artifactEdit("spec", {
-      artifact,
-      base_version: version,
-      edits: [{ old_text: "the plan", new_text: "a later plan" }]
-    });
-    if (!edited.ok) throw new Error(edited.reason);
-    const second = await harness.send(
-      `approve-artifact:${artifact}@${edited.version}`
-    );
-    const [again] = await asked(harness, second.id);
-    await harness.answer(second.id, questionOf(again).requestId, approve);
-    await harness.waitForTerminal(second.id);
-    expect(await approvedOf(stub, artifact)).toBe(edited.version);
-
-    await stub().answerStepJob(
-      `${first.id}:main`,
-      questionOf(parked).requestId,
-      approve,
-      "Approved"
-    );
-    expect(await approvedOf(stub, artifact)).toBe(edited.version);
-  });
-
-  /**
-   * An answer marked, whose input then failed to go in, is relayed while the
-   * request is still open: the relay reads the mark it made rather than
-   * making it again over an approval that landed in between.
-   */
-  it("marks an answer once, however often it is relayed", async () => {
-    const { agent, stub } = harnessFor("approve-once");
-    const { artifact, version } = await plan(stub);
-    const edited = await stub().artifactEdit("spec", {
-      artifact,
-      base_version: version,
-      edits: [{ old_text: "the plan", new_text: "a later plan" }]
-    });
-    if (!edited.ok) throw new Error(edited.reason);
-
-    await runInDurableObject(agent, async (instance: TestAgent) => {
-      const store = instance.artifactStore;
-      expect(
-        await store.approveOnce("job:r1:q1", artifact, version, "U01")
-      ).toBe(true);
-      expect(
-        await store.approveOnce("job:r2:q1", artifact, edited.version, "U01")
-      ).toBe(true);
-      expect(
-        await store.approveOnce("job:r1:q1", artifact, version, "U01")
-      ).toBe(true);
-    });
-    expect(await approvedOf(stub, artifact)).toBe(edited.version);
-  });
-
-  /**
-   * A first relay that pushed and stopped before recording it, relayed again
-   * after a later answer marked the artifact: the later mark stands.
-   */
-  it("keeps a later approval when an interrupted one is relayed again", async () => {
-    const { agent, stub } = harnessFor("approve-interrupted");
-    const { artifact, version } = await plan(stub);
-    const edited = await stub().artifactEdit("spec", {
-      artifact,
-      base_version: version,
-      edits: [{ old_text: "the plan", new_text: "a later plan" }]
-    });
-    if (!edited.ok) throw new Error(edited.reason);
-
-    await runInDurableObject(agent, async (instance: TestAgent) => {
-      const store = instance.artifactStore;
-      expect(
-        await store.approveOnce("job:r0:q1", artifact, version, "U01")
-      ).toBe(true);
-      instance.sql`INSERT INTO da_artifact_approvals (answer, repo, marked, at)
-        VALUES ('job:r1:q1', ${artifact}, NULL, ${Date.now()})`;
-      expect(
-        await store.approveOnce("job:r2:q1", artifact, edited.version, "U01")
-      ).toBe(true);
-      expect(
-        await store.approveOnce("job:r1:q1", artifact, version, "U01")
-      ).toBe(false);
-    });
-    expect(await approvedOf(stub, artifact)).toBe(edited.version);
-  });
-
-  /**
    * The model asks the way its history shows asking. An answered question
    * left there as prose (no tool, no artifact) is an example of asking in
    * prose, and a model shown enough of them stops calling the tool.
@@ -1019,101 +800,6 @@ describe("asking the caller to approve an artifact", () => {
     );
   });
 
-  it("marks nothing for a rejection or a comment", async () => {
-    const { harness, stub } = harnessFor("approve-no");
-    using _ = harness.interceptGate();
-    const { artifact, ask } = await plan(stub);
-
-    const rejected = await harness.send(`approve-artifact:${ask}`);
-    const [first] = await asked(harness, rejected.id);
-    await harness.answer(
-      rejected.id,
-      questionOf(first).requestId,
-      { q1: { optionIds: ["reject"] } },
-      { words: "Rejected" }
-    );
-    expect((await harness.waitForTerminal(rejected.id)).text).toBe(
-      'Rejected\n\nThe answer to "Approve this?" was a rejection: no version is marked approved by it.'
-    );
-
-    const commented = await harness.send(`approve-artifact:${ask}`);
-    const [second] = await asked(harness, commented.id);
-    await harness.answer(commented.id, questionOf(second).requestId, {
-      q1: { text: "leave the tests alone" }
-    });
-    expect((await harness.waitForTerminal(commented.id)).text).toBe(
-      'leave the tests alone\n\nThe answer to "Approve this?" was a comment, neither approving nor rejecting: no version is marked approved by it.'
-    );
-
-    expect(await approvedOf(stub, artifact)).toBeNull();
-  });
-
-  it("marks only the approval of a form that also asks a choice", async () => {
-    const { harness, stub } = harnessFor("approve-form");
-    using _ = harness.interceptGate();
-    const { artifact, version, ask } = await plan(stub);
-
-    const accepted = await harness.send(`approve-form:${ask}`);
-    const [parked] = await asked(harness, accepted.id);
-    const question = questionOf(parked);
-    expect(question.questions.map((q) => q.kind)).toEqual([
-      "choice",
-      "approval"
-    ]);
-    const words = "Which merge?\nRebase\n\nApprove this?\nApproved\nship it";
-    await harness.answer(
-      accepted.id,
-      question.requestId,
-      {
-        q1: { optionIds: ["q1.o2"] },
-        q2: { optionIds: ["approve"], text: "ship it" }
-      },
-      { words }
-    );
-
-    expect((await harness.waitForTerminal(accepted.id)).text).toBe(
-      marked(words, version)
-    );
-    expect(await approvedOf(stub, artifact)).toBe(version);
-  });
-
-  /**
-   * Nothing is parked, and the turn does not end on the call: the call fails,
-   * and the model reads why and carries on in the same turn.
-   */
-  it.each([
-    [
-      "one it does not know",
-      async () => `a-${"0".repeat(20)}@${"0".repeat(40)}`
-    ],
-    [
-      "a version the artifact does not have",
-      async (stub: Stub) => `${(await plan(stub)).artifact}@${"0".repeat(40)}`
-    ],
-    // A caller holding a link somebody shared with it names that artifact in
-    // an approval of its own.
-    [
-      "one another identity wrote",
-      async () => (await plan(harnessFor("approve-elsewhere").stub)).ask
-    ]
-  ])("tells the model it cannot ask about %s", async (_label, make) => {
-    const { harness, stub } = harnessFor("approve-refused");
-    using _ = harness.interceptGate();
-    const ask = await make(stub);
-
-    const accepted = await harness.send(`approve-artifact:${ask}`);
-    const done = await harness.waitForTerminal(accepted.id);
-
-    expect(done.state).toBe("TASK_STATE_COMPLETED");
-    expect(done.text).toContain(UNAPPROVABLE_ARTIFACT);
-    expect(
-      harness.callbacks.some(
-        (c) =>
-          c.taskId === accepted.id && c.state === "TASK_STATE_INPUT_REQUIRED"
-      )
-    ).toBe(false);
-  });
-
   it("tells the model an approval names the version it asks about", async () => {
     const { harness, stub } = harnessFor("approve-unversioned");
     using _ = harness.interceptGate();
@@ -1124,33 +810,6 @@ describe("asking the caller to approve an artifact", () => {
 
     expect(done.text).toMatch(/names its artifact and the version/);
     expect(await approvedOf(stub, artifact)).toBeNull();
-  });
-
-  /**
-   * The stranger's attempt from the asking end: the owner's artifact is left
-   * as it was, with nothing marked approved.
-   */
-  it("leaves another identity's artifact unmarked when a caller tries to approve it", async () => {
-    const owner = harnessFor("approve-owner");
-    const stranger = harnessFor("approve-stranger");
-    using _ = stranger.harness.interceptGate();
-    const { artifact, ask } = await plan(owner.stub);
-
-    const accepted = await stranger.harness.send(`approve-artifact:${ask}`);
-    await stranger.harness.waitForTerminal(accepted.id);
-
-    expect(await approvedOf(owner.stub, artifact)).toBeNull();
-  });
-
-  /** An approval's id is `<artifact>@<version>`: anything else marks nothing. */
-  it("reads no version from an id that names none", () => {
-    expect(askedVersion("a-1@abc")).toEqual({
-      artifact: "a-1",
-      version: "abc"
-    });
-    expect(askedVersion("plan-1")).toBeNull();
-    expect(askedVersion("@abc")).toBeNull();
-    expect(askedVersion("a-1@")).toBeNull();
   });
 });
 
@@ -1495,35 +1154,6 @@ describe("a run's transcript", () => {
     expect(text).toContain("completed");
   });
 
-  /** A link names its run, which the identity may no longer hold. */
-  it("opens nothing for a run its identity does not know", async () => {
-    const { harness } = harnessFor("pages-gone");
-    using _ = harness.interceptGate();
-
-    const accepted = await harness.send("delegate:sleep:1");
-    await harness.waitForTerminal(accepted.id);
-    const [link] = transcriptLinks(harness, accepted.id);
-    const origin = link!.slice(0, link!.lastIndexOf("/a/"));
-    const { exp, ...claims } = decodeJwt(link!.split("/a/transcript/")[1]!);
-    const elsewhere = artifactViewerUrl(
-      origin,
-      "transcript",
-      await signLink(
-        testEnv.A2A_SIGNING_KEY,
-        { ...claims, runId: "run:never-held" } as LinkClaims,
-        exp! * 1000
-      )
-    );
-
-    expect((await transcriptOf(link!)).status).toBe(200);
-    expect((await transcriptOf(elsewhere)).status).toBe(404);
-    const page = await handleArtifactRoute(
-      new Request(elsewhere, { headers: { accept: "text/markdown" } }),
-      testEnv as unknown as ArtifactsEnv
-    );
-    expect(page?.status).toBe(404);
-  });
-
   /**
    * A reader that loses the stream reconnects from the last id it was given.
    * Whichever that was, the reconnect still learns how the run ended.
@@ -1792,163 +1422,6 @@ describe("recovering what an eviction cut short", () => {
     expect(reportsOf(state)).toEqual(["asked", "idle"]);
     expect(state.reports[1].report.reply).toBe("answered");
     expect(state.row?.open).toEqual([]);
-  });
-});
-
-describe("a job whose input is still in a run", () => {
-  /** Record each callback the instance queues, and still queue it. */
-  function spyQueue(instance: TestAgent): string[] {
-    const stub = instance as unknown as {
-      queue(callback: string, ...rest: unknown[]): Promise<string>;
-    };
-    const queued: string[] = [];
-    const queue = stub.queue.bind(instance);
-    stub.queue = (callback, ...rest) => {
-      queued.push(callback);
-      return queue(callback, ...rest);
-    };
-    return queued;
-  }
-
-  /** Hand the job an input, as taken by a session named `session`. */
-  function taken(instance: TestAgent, job: StepJob, operationId: string) {
-    instance.ledger.bindContext(job.contextId, "session-1");
-    instance.ledger.addOp({
-      operationId,
-      stepJobId: job.stepJobId,
-      contextId: job.contextId,
-      kind: "join",
-      text: operationId
-    });
-    instance.ledger.acceptedOp(operationId);
-  }
-
-  it("holds a failed job's report until that run has ended", async () => {
-    const { agent } = harnessFor("held-report");
-    const ended = await endedInstance();
-
-    await runInDurableObject(agent, async (instance: TestAgent) => {
-      const job = seedJob(instance, ended);
-      taken(instance, job, `join:${job.stepJobId}:a`);
-      taken(instance, job, `join:${job.stepJobId}:b`);
-      const queued = spyQueue(instance);
-
-      // The first input's run fails; the second waits in the next run.
-      await instance.harnessEvents("session-1", [
-        {
-          seq: 1,
-          type: "run-start",
-          runId: "run:1",
-          operations: [`join:${job.stepJobId}:a`]
-        },
-        {
-          seq: 2,
-          type: "run-end",
-          runId: "run:1",
-          operations: [`join:${job.stepJobId}:a`],
-          withdrawn: [],
-          outcome: { status: "unanswered", reason: "the turn failed" }
-        }
-      ]);
-      expect(instance.ledger.row(job.stepJobId)?.state).toBe("failed");
-      expect(queued).not.toContain("deliverStepJobReport");
-      // A redelivered start sends nothing early either, and a pull finds it
-      // not yet there: a retry would start while the run goes on.
-      await instance.startStepJob(job);
-      expect(queued).not.toContain("deliverStepJobReport");
-      expect(await instance.stepJobReports(job.stepJobId, 0)).toEqual([]);
-      expect(instance.ledger.unsent()).not.toContainEqual({
-        stepJobId: job.stepJobId,
-        n: 0
-      });
-
-      await instance.harnessEvents("session-1", [
-        {
-          seq: 3,
-          type: "run-start",
-          runId: "run:2",
-          operations: [`join:${job.stepJobId}:b`]
-        },
-        {
-          seq: 4,
-          type: "run-end",
-          runId: "run:2",
-          operations: [`join:${job.stepJobId}:b`],
-          withdrawn: [],
-          outcome: { status: "done", text: "too late" }
-        }
-      ]);
-      expect(queued).toContain("deliverStepJobReport");
-      expect(
-        (await instance.stepJobReports(job.stepJobId, 0)).map(
-          (event) => event.report.kind
-        )
-      ).toEqual(["failed"]);
-    });
-  });
-
-  it("runs its task's settle hook only once that run has ended", async () => {
-    const { agent } = harnessFor("held-hook");
-    const ended = await endedInstance();
-
-    await runInDurableObject(agent, async (instance: TestAgent) => {
-      const job = seedJob(instance, ended);
-      const op = `join:${job.stepJobId}:a`;
-      taken(instance, job, op);
-      await instance.harnessEvents("session-1", [
-        { seq: 1, type: "run-start", runId: "run:1", operations: [op] }
-      ]);
-      const hooks = async () =>
-        JSON.parse(await instance.debugSettled(job.taskId)) as number[];
-
-      // The notice cancels the open job; its run is still stopping.
-      await instance.stepTaskSettled(job.taskId, TaskState.TASK_STATE_FAILED);
-      expect(instance.ledger.row(job.stepJobId)?.state).toBe("canceled");
-      expect(await hooks()).toEqual([]);
-      // A notice repeated finds the hook owed, not yet due.
-      await instance.stepTaskSettled(job.taskId, TaskState.TASK_STATE_FAILED);
-      expect(await hooks()).toEqual([]);
-
-      await instance.harnessEvents("session-1", [
-        {
-          seq: 2,
-          type: "run-end",
-          runId: "run:1",
-          operations: [op],
-          withdrawn: [],
-          outcome: { status: "unanswered", reason: RUN_ABORTED }
-        }
-      ]);
-      expect(await hooks()).toEqual([TaskState.TASK_STATE_FAILED]);
-      expect(instance.ledger.dueTaskHooks()).toEqual([]);
-    });
-  });
-});
-
-describe("the end of a task", () => {
-  it("stops a run that the notice before it left live", async () => {
-    const { scope, stub, holding, jobDebug, settled } =
-      harnessFor("settle-retry");
-    const job = directJob(scope, "narrate:unstopped", await endedInstance());
-    await stub().startStepJob(job);
-    await until("the hold", holding, (keys) => keys.includes("unstopped"));
-    // The first notice closed the job, and was cut before stopping its run.
-    await runInDurableObject(stub(), (instance: TestAgent) => {
-      instance.ledger.cancel(job.stepJobId);
-    });
-
-    await stub().stepTaskSettled(job.taskId, TaskState.TASK_STATE_FAILED);
-    await until(
-      "the run to stop",
-      () => jobDebug(job.stepJobId),
-      (d) => d.ops.every((o) => o.state === "ended")
-    );
-    expect(await holding()).not.toContain("unstopped");
-    await until(
-      "the hook",
-      () => settled(job.taskId),
-      (states) => states.length > 0
-    );
   });
 });
 

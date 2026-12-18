@@ -3,7 +3,7 @@ import { MockLanguageModelV3 } from "ai/test";
 // the provider package directly would make this published subpath depend on a
 // package core does not declare.
 import { simulateReadableStream } from "ai";
-import type { AskUserInput } from "../agent/tools.js";
+import type { AskUserInput } from "@dynamicagents/agents-core/agent";
 
 /**
  * Test doubles for the LLM, so a Think turn runs its real loop — tool
