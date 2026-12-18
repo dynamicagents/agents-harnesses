@@ -195,8 +195,8 @@ interface NotesJob {
  *    Definition's soul is the system prompt, its skills are Think's, and its
  *    MCP servers are connected here.
  *
- * A subclass supplies the model and the compaction values; core ships no
- * prompt copy. A subclass that overrides a Think hook this class implements
+ * A subclass supplies the model and the compaction values; this harness ships
+ * no prompt copy. A subclass that overrides a Think hook this class implements
  * calls `super`.
  *
  * It must be exported from the Worker under its own class name. A deployment
@@ -339,7 +339,7 @@ export abstract class ThinkSessionAgent<
    * the turn had produced.
    *
    * Widening that is the consumer's, and deliberately: the error strings belong
-   * to the provider a deployment chose, and a classifier here would be core
+   * to the provider a deployment chose, and a classifier here would be this harness
    * matching provider text on every tenant's behalf. A subclass that wants a
    * disconnect to continue rather than fail returns `"transient"` for it and
    * delegates the rest:
@@ -481,7 +481,7 @@ export abstract class ThinkSessionAgent<
       claim(Cls.spec.name, `sub-agent ${Cls.name}`);
     }
     claim(ASK_USER_TOOL_NAME, "core");
-    claim(SEARCH_HISTORY_TOOL_NAME, "core");
+    claim(SEARCH_HISTORY_TOOL_NAME, "the think harness");
     for (const identityTool of IDENTITY_TOOLS) claim(identityTool.name, "core");
     return owners;
   }

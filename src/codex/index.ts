@@ -1,5 +1,5 @@
 /**
- * `@dynamicagents/agents-plugins/codex`: a core harness that runs OpenAI's
+ * `@dynamicagents/agents-harnesses/codex`: a harness that runs OpenAI's
  * Codex CLI.
  *
  * ## What it contributes
@@ -9,7 +9,7 @@
  * while it works, and core's run ledger around it (`/sandbox`'s
  * `HarnessSessionObject`). {@link codexHarness} is what a step agent's
  * `harness()` returns. The image's daemon runs
- * `@dynamicagents/agents-plugins/codex/daemon`'s driver.
+ * `@dynamicagents/agents-harnesses/codex/daemon`'s driver.
  *
  * ## No credential enters the container
  *

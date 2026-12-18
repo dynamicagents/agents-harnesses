@@ -13,7 +13,7 @@ const CLAUDE_CODE_HARNESS = "claude-code";
  * A context's Claude Code session, in a sandbox of its own. A deployment
  * subclasses it with its sandbox config, whose `egress.rules` carry
  * {@link file://./egress.ts claudeCodeEgress} and `sessionEgress`, and whose
- * image's daemon runs `@dynamicagents/agents-plugins/claude-code/daemon`'s
+ * image's daemon runs `@dynamicagents/agents-harnesses/claude-code/daemon`'s
  * driver.
  */
 export abstract class ClaudeCodeSession<

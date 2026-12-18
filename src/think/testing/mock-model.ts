@@ -1,7 +1,7 @@
 import { MockLanguageModelV3 } from "ai/test";
 // From `ai`, not `@ai-sdk/provider`: `ai` is a declared peer, and reaching for
 // the provider package directly would make this published subpath depend on a
-// package core does not declare.
+// package this one does not declare.
 import { simulateReadableStream } from "ai";
 import type { AskUserInput } from "@dynamicagents/agents-core/agent";
 

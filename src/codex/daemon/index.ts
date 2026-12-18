@@ -1,5 +1,5 @@
 /**
- * `@dynamicagents/agents-plugins/codex/daemon`: Codex as a session sandbox's
+ * `@dynamicagents/agents-harnesses/codex/daemon`: Codex as a session sandbox's
  * CLI: the driver `serveSandboxDaemon` runs one long-lived `codex app-server`
  * with, spoken to in JSON-RPC over its stdio. Node-only, like the daemon it
  * plugs into.

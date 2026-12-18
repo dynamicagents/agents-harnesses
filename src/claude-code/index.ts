@@ -1,5 +1,5 @@
 /**
- * `@dynamicagents/agents-plugins/claude-code` — a core harness that runs the
+ * `@dynamicagents/agents-harnesses/claude-code` — a harness that runs the
  * Claude Code CLI.
  *
  * ## What it contributes
@@ -9,7 +9,7 @@
  * it works, and core's run ledger around it (`/sandbox`'s
  * `HarnessSessionObject`). {@link claudeCodeHarness} is what a step agent's
  * `harness()` returns. The image's daemon runs
- * `@dynamicagents/agents-plugins/claude-code/daemon`'s driver.
+ * `@dynamicagents/agents-harnesses/claude-code/daemon`'s driver.
  *
  * ## No credential enters the container
  *

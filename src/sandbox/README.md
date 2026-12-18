@@ -1,4 +1,4 @@
-# `@dynamicagents/agents-plugins/sandbox`
+# `@dynamicagents/agents-harnesses/sandbox`
 
 A container whose own disk is the checkout, driven from a Durable Object through `agents`'
 `ContainerHarness`.
@@ -13,8 +13,8 @@ and the object reattaches and replays what it missed. A container that dies lose
 processes: the next one restores each session's state and resumes its conversation.
 
 A sandbox is one of two kinds. A **checkout sandbox**, per caller and repository, is a disk and a
-shell for other plugins' tools (`/computer`, `/repo-github`). A **session sandbox**, per identity and
-context, runs one agent CLI as a core harness session ([A session sandbox](#a-session-sandbox)).
+shell for the tools of agents-plugins (`/computer`, `/repo-github`). A **session sandbox**, per identity and
+context, runs one agent CLI as a harness session ([A session sandbox](#a-session-sandbox)).
 
 ## What `ContainerHarness` does not do, and how this closes it
 
@@ -39,7 +39,7 @@ import {
   DEFAULT_INSTALL_PLAN,
   SandboxObjectBase,
   type SandboxObjectConfig
-} from "@dynamicagents/agents-plugins/sandbox";
+} from "@dynamicagents/agents-harnesses/sandbox";
 import { CODING_EGRESS } from "./egress";
 
 export class CodingSandbox extends SandboxObjectBase<Env> {
@@ -87,7 +87,7 @@ brought.
 
 A caller's sandbox for a repository is `sandboxName(callerKey, repo)`. A parent hands a sub-agent
 its sandbox under `SANDBOX_RUNTIME_KEY` in what its `prepare` returns, and everything that reaches
-a sandbox for a sub-agent reads it from there. `sandboxExec` is the shell other plugins take —
+a sandbox for a sub-agent reads it from there. `sandboxExec` is the shell agents-plugins' tools take —
 `/repo-github`'s `exec`, `/scratch`'s — and runs each command as the agent, under `bash` and
 `timeout`.
 
@@ -132,7 +132,7 @@ Responses API keeps a cache for 30 minutes at most, so Codex compacts at 25.
 
 ## Egress
 
-The container holds placeholders only. Each host it may reach is declared by the plugin that needs
+The container holds placeholders only. Each host it may reach is declared by the harness or plugin that needs
 it, as a `SandboxEgressRule`:
 
 - `http`: placeholder hosts, intercepted over plain HTTP, so nothing in the container terminates TLS;
@@ -144,8 +144,8 @@ it, as a `SandboxEgressRule`:
 its egress entrypoint read that list:
 
 ```ts
-// egress.ts — each rule from the plugin that needs its hosts:
-// `/repo-github`'s `githubSandboxEgress`, for one.
+// egress.ts — each rule from the harness or plugin that needs its hosts:
+// agents-plugins' `/repo-github` `githubSandboxEgress`, for one.
 export const CODING_EGRESS: readonly SandboxEgressRule[] = [/* … */];
 
 export class CodingEgress extends WorkerEntrypoint<
@@ -171,13 +171,13 @@ name it was reached by and the binding `egress.self` names; `call.sandboxName` i
 
 ## The image
 
-The daemon is `@dynamicagents/agents-plugins/sandbox/daemon`, which is Node-only. A consumer bundles it
+The daemon is `@dynamicagents/agents-harnesses/sandbox/daemon`, which is Node-only. A consumer bundles it
 with a CLI's driver from its own `node_modules`, so the daemon and the object speak one `agents`
 version:
 
 ```ts
-import { serveSandboxDaemon } from "@dynamicagents/agents-plugins/sandbox/daemon";
-import { claudeCodeDriver } from "@dynamicagents/agents-plugins/claude-code/daemon";
+import { serveSandboxDaemon } from "@dynamicagents/agents-harnesses/sandbox/daemon";
+import { claudeCodeDriver } from "@dynamicagents/agents-harnesses/claude-code/daemon";
 
 await serveSandboxDaemon({ driver: claudeCodeDriver() });
 ```

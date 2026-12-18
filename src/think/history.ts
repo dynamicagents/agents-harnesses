@@ -2,8 +2,9 @@ import { createCompactFunction } from "agents/sessions";
 import { generateText, type LanguageModel } from "ai";
 
 /**
- * What core's Think classes keep of a turn, and how that history compacts —
- * one home for both, because `StepAgent` and `SubAgent` each make both choices.
+ * What the `think` harness's Think classes keep of a turn, and how that history
+ * compacts — one home for both, because `ThinkSessionAgent` and `SubAgent` each
+ * make both choices.
  */
 
 /**

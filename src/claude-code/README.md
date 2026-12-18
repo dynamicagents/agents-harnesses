@@ -1,4 +1,4 @@
-# `@dynamicagents/agents-plugins/claude-code`
+# `@dynamicagents/agents-harnesses/claude-code`
 
 A core **harness** whose sessions are the **Claude Code CLI**: one context, one
 [`/sandbox`](../sandbox/) container, one long-lived `claude -p` that takes new
@@ -80,7 +80,7 @@ mode needs; the sandbox refuses two rules for one host.
 
 A `postinstall` that dumps its environment learns the placeholder and nothing
 else. GitHub, as the deployment's account for a session that pushes its branch
-and opens its pull request, is [`/repo-github`](../repo-github/)'s egress rule:
+and opens its pull request, is agents-plugins' `/repo-github` egress rule:
 the same swap, for GitHub's hosts.
 
 **Every other host is reached directly, unrestricted.** A curated list is
@@ -105,13 +105,13 @@ import {
   ClaudeCodeSession,
   claudeCodeEgress,
   claudeCodeHarness
-} from "@dynamicagents/agents-plugins/claude-code";
+} from "@dynamicagents/agents-harnesses/claude-code";
 import {
   DEFAULT_INSTALL_PLAN,
   sandboxEgress,
   sessionEgress,
   type SandboxObjectConfig
-} from "@dynamicagents/agents-plugins/sandbox";
+} from "@dynamicagents/agents-harnesses/sandbox";
 
 const RULES = [
   claudeCodeEgress(),
@@ -160,7 +160,7 @@ class Coder extends StepAgent<Env> {
 
 `claudeCodeEgress({ gateway })` names the gateway; it is `"default"` when
 omitted, as it is for core's own models. And an image whose daemon runs the driver, from
-`@dynamicagents/agents-plugins/claude-code/daemon`, with the CLI installed at
+`@dynamicagents/agents-harnesses/claude-code/daemon`, with the CLI installed at
 `VERIFIED_CLAUDE_CODE_VERSION`:
 
 ```ts

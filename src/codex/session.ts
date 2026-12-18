@@ -13,7 +13,7 @@ const CODEX_HARNESS = "codex";
  * A context's Codex session, in a sandbox of its own. A deployment subclasses
  * it with its sandbox config, whose `egress.rules` carry
  * {@link file://./egress.ts codexEgress} and `sessionEgress`, and whose image's
- * daemon runs `@dynamicagents/agents-plugins/codex/daemon`'s driver.
+ * daemon runs `@dynamicagents/agents-harnesses/codex/daemon`'s driver.
  */
 export abstract class CodexSession<
   Env extends object = Cloudflare.Env

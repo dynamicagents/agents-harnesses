@@ -1,4 +1,4 @@
-# `@dynamicagents/agents-plugins/codex`
+# `@dynamicagents/agents-harnesses/codex`
 
 A core **harness** whose sessions are OpenAI's **Codex**: one context, one
 [`/sandbox`](../sandbox/) container, one long-lived `codex app-server` that takes new
@@ -132,13 +132,13 @@ import {
   CodexSession,
   codexEgress,
   codexHarness
-} from "@dynamicagents/agents-plugins/codex";
+} from "@dynamicagents/agents-harnesses/codex";
 import {
   DEFAULT_INSTALL_PLAN,
   sandboxEgress,
   sessionEgress,
   type SandboxObjectConfig
-} from "@dynamicagents/agents-plugins/sandbox";
+} from "@dynamicagents/agents-harnesses/sandbox";
 
 const RULES = [
   codexEgress(),
@@ -182,7 +182,7 @@ class Coder extends StepAgent<Env> {
 
 `codexEgress({ gateway })` names the gateway; it is `"default"` when omitted, as it
 is for core's own models. And an image whose daemon runs the driver, from
-`@dynamicagents/agents-plugins/codex/daemon`, with `@openai/codex` installed at
+`@dynamicagents/agents-harnesses/codex/daemon`, with `@openai/codex` installed at
 `VERIFIED_CODEX_VERSION`:
 
 ```ts

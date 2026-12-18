@@ -1,5 +1,5 @@
 /**
- * `@dynamicagents/agents-plugins/claude-code/daemon` — Claude Code as a
+ * `@dynamicagents/agents-harnesses/claude-code/daemon` — Claude Code as a
  * session sandbox's CLI: the driver `serveSandboxDaemon` runs one long-lived
  * `claude -p --input-format stream-json` with. Node-only, like the daemon it
  * plugs into.

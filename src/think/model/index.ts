@@ -1,5 +1,5 @@
 /**
- * `@dynamicagents/agents-core/model` — the model an agent's `getModel()` returns.
+ * `@dynamicagents/agents-harnesses/think/model`: the model a `think` session's `getModel()` returns.
  *
  * A provider is a function returning one `LanguageModel`. Two of them, split by
  * what the model id names rather than by how it is reached — both go through AI

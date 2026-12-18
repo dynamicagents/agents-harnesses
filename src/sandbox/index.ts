@@ -1,10 +1,10 @@
 /**
- * `@dynamicagents/agents-plugins/sandbox` — a container whose disk is the checkout,
+ * `@dynamicagents/agents-harnesses/sandbox` — a container whose disk is the checkout,
  * driven from a Durable Object through `agents`' `ContainerHarness`, and the
  * harness session that runs a CLI in one.
  *
  * The README has the model. The daemon an image runs is the separate,
- * Node-only `@dynamicagents/agents-plugins/sandbox/daemon`.
+ * Node-only `@dynamicagents/agents-harnesses/sandbox/daemon`.
  */
 export {
   SandboxObjectBase,

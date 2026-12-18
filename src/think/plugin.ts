@@ -4,11 +4,11 @@ import type { ContextConfig } from "agents/context";
 
 /**
  * The plugin contract — everything an independently packaged capability may
- * contribute to an agent, and the only thing core knows about one.
+ * contribute to an agent, and the only thing the `think` harness knows about one.
  *
  * Shaped like a Think extension manifest, in-process: tools, actions and
- * context blocks, under Think's own names. Nothing in core imports a plugin; a
- * plugin imports core and is installed by the agent, which is what keeps a
+ * context blocks, under Think's own names. Nothing in this package imports a
+ * plugin; a plugin imports this contract and is installed by the agent, which is what keeps a
  * bundle proportional to what an agent installs.
  */
 
@@ -105,7 +105,7 @@ export interface AgentPlugin<Env = Cloudflare.Env> {
   requires?: PluginRequirements;
 }
 
-/** Pins {@link AgentPlugin.contractVersion} to the core the plugin built against. */
+/** Pins {@link AgentPlugin.contractVersion} to the contract the plugin is built against. */
 export function definePlugin<Env = Cloudflare.Env>(
   plugin: Omit<AgentPlugin<Env>, "contractVersion"> & {
     contractVersion?: number;

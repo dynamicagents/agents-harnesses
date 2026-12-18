@@ -18,7 +18,7 @@ export interface WorkersAIModelOptions extends GatewayLogFields {
    * `null` turns reasoning off.
    *
    * A **default**, not an override: the AI SDK's provider-neutral `reasoning`
-   * call option wins over it, and core relies on that — compaction asks for
+   * call option wins over it, and the session relies on that — compaction asks for
    * `reasoning: "none"` because a summary is a paraphrase, and a host's
    * configured effort must not turn that back on. See
    * {@link file://./tool-call-ids.ts} for the other thing the middleware chain
