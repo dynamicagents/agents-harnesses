@@ -185,7 +185,9 @@ export const DEFAULT_INSTALL_PLAN: InstallPlan = {
     },
     {
       manager: "npm",
-      lockfiles: ["package-lock.json", "npm-shrinkwrap.json"],
+      // npm's order: with both present, `npm ci` reads the shrinkwrap and
+      // ignores the lock, so the shrinkwrap is what an install is for.
+      lockfiles: ["npm-shrinkwrap.json", "package-lock.json"],
       command: "npm ci --no-audit --no-fund"
     }
   ],
