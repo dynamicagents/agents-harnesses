@@ -15,6 +15,8 @@
  * of transport makes it concrete.
  */
 
+export type { AiEnv } from "./env.js";
+
 export {
   GATEWAY_METADATA_MAX,
   gatewayLogFields,

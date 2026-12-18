@@ -93,7 +93,8 @@ A provider is a function returning one `LanguageModel` for `getModel()`.
 `workersAIModel` for a `@cf/...` Workers AI id, and `catalogModel` for a
 `"<provider>/<model>"` slug from the gateway's provider catalog. Both are built with
 agents' own `createAI`, so the gateway options, the log fields and the error shapes
-are one implementation rather than two. There is no fallback model on either: a
+are one implementation rather than two. `AiEnv`, the `AI` slice both take, is declared
+there and not in core, because core runs no model. There is no fallback model on either: a
 transient failure is retried by the AI SDK (`maxRetries`, which `beforeTurn` can
 tune) and an interrupted turn is continued by Think's chat recovery.
 

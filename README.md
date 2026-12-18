@@ -33,6 +33,11 @@ Its peers are agents-core and the platform packages each harness runs on:
 `@cloudflare/computer`), `zod`, and optionally `@cloudflare/sandbox` for a CLI
 harness and `@ai-sdk/openai` for an `openai/*` model slug.
 
+Every harness here needs the Worker's `AI` binding, which core does not require:
+each reaches its model through it and AI Gateway. `think`'s model takes it as
+`AiEnv`, from `/think/model`, and a CLI's sandbox forwards the CLI's model calls
+over it.
+
 ## The `think` harness
 
 A step agent's `harness()` returns `thinkHarness`, over a session class the Worker
