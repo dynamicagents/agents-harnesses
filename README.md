@@ -19,8 +19,8 @@ conversations are in that harness's format, and no harness reads another's. To r
 on another, deploy a new agent.
 
 Optional capabilities (a browser, a shell over a checkout, GitHub) are
-`@dynamicagents/agents-plugins`, which builds on this package. An agent on a CLI
-harness needs no plugins.
+`@dynamicagents/agents-plugins`, which builds on this package. An agent needs it
+only for a capability: on a CLI harness, that is GitHub's egress.
 
 ## Install
 
