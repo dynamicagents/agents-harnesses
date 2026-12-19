@@ -180,6 +180,22 @@ const lastUsed = (session: Session, at: number) =>
     state.storage.put("sandbox:last-used", at)
   );
 
+/**
+ * Bring the session's job `id` due now, as the clock would, for the object's
+ * own alarm to run: a spec that called `onJob` itself would run it outside the
+ * alarm, where nothing waits behind it.
+ */
+const dueNow = (session: Session, id: string) =>
+  runInDurableObject(session.stub, async (_, state) => {
+    const moved = state.storage.sql.exec(
+      "UPDATE cf_agents_jobs SET time = ? WHERE id = ?",
+      Date.now(),
+      id
+    ).rowsWritten;
+    expect(moved).toBe(1);
+    await state.storage.setAlarm(Date.now());
+  });
+
 const jobs = (state: DurableObjectState) =>
   state.storage.sql
     .exec<{ fn: string; time: number }>(
@@ -636,6 +652,50 @@ describe.each([CLAUDE, CODEX])("$label", (h) => {
         { status: "done", text: "answer: second" }
       ]);
     });
+
+    /**
+     * The backstop runs from the object's alarm, as the harness's wake that
+     * starts a stopped container does: a backstop that waited on that start
+     * held the alarm until the platform ended it.
+     */
+    it("starts that run from its own alarm after the container stopped, and the delivery starts it", async () => {
+      const session = await freshSession("cut-stopped", h.cli);
+      await session.submit("tool t8", "op-1");
+      await held(session, "t8");
+      const first = await runInDurableObject(session.stub, (instance) => {
+        const runs = ledger(instance);
+        const runId = runs.busy()!.runId;
+        runs.beginEnd(runId, { status: "unanswered", reason: "cut" });
+        return runId;
+      });
+      await session.submit("second", "op-2");
+      await runInDurableObject(session.stub, (instance) => {
+        ledger(instance).finishEnd(first);
+      });
+      const before = (await kept(session)).length;
+      await session.stub.free("t8");
+      await eventually(
+        () => kept(session),
+        (entries) => entries.length > before
+      );
+      await session.stub.crash();
+
+      await dueNow(session, "session:sync");
+      // The delivery started the container, whose CLI waits on its egress.
+      await eventually(
+        () => session.stub.fake(),
+        (fake) => fake.running
+      );
+      expect((await cli(session)).spawns).toHaveLength(1);
+
+      // The egress watch prepares it, from the alarm too.
+      await dueNow(session, "sandbox:egress-watch");
+      expect(outcomes(await ended(session, 2))).toEqual([
+        { status: "unanswered", reason: "cut" },
+        { status: "done", text: "answer: second" }
+      ]);
+      expect(await session.stub.fake()).toEqual({ running: true, starts: 2 });
+    });
   });
 
   describe("asking", () => {
@@ -716,6 +776,55 @@ describe.each([CLAUDE, CODEX])("$label", (h) => {
       expect(said(await ended(session, 2)).at(-1)).toMatchObject({
         outcome: { status: "done", text: "answer: after" }
       });
+    });
+
+    /**
+     * In production the compaction comes due long after the idle stop, so its
+     * job finds the container stopped. The job runs from the object's alarm,
+     * and so does the harness's wake that starts the container: a job that
+     * waited on that start held the alarm until the platform ended it, fifteen
+     * minutes on, and with it every call in flight to the object.
+     */
+    it("compacts from its own alarm after the container stopped, and the compaction starts it", async () => {
+      const session = await freshSession("compact-stopped", h.cli);
+      await session.submit("first", "op-1");
+      const before = await ended(session);
+      expect(await session.stub.release()).toEqual({ released: true });
+      expect(await session.stub.fake()).toEqual({ running: false, starts: 1 });
+
+      await dueNow(session, "session:compact");
+      // The compaction started the container, whose CLI waits on its egress.
+      await eventually(
+        () => session.stub.fake(),
+        (fake) => fake.running
+      );
+      expect((await cli(session)).spawns).toHaveLength(1);
+      expect(await compactAt(session)).toBeUndefined();
+
+      // The egress watch prepares it, from the alarm too.
+      await dueNow(session, "sandbox:egress-watch");
+      const record = await eventually(
+        () => cli(session),
+        (record) => record.compactions.length > 0
+      );
+      expect(record.compactions).toEqual([h.compaction]);
+      expect(record.spawns).toHaveLength(2);
+      expect(await session.stub.fake()).toEqual({ running: true, starts: 2 });
+      expect(await session.events()).toEqual(before);
+    });
+
+    it("lets a compaction that comes due after the cache lapsed pass, as it sets none past that", async () => {
+      const session = await freshSession("compact-late", h.cli);
+      await session.submit("first", "op-1");
+      await ended(session);
+      await cacheUsed(session, Date.now() - 2 * HOUR);
+      await runInDurableObject(session.stub, (instance) =>
+        instance.onJob(due("session:compact"))
+      );
+      // A compaction submitted would run before the next run.
+      await session.submit("second", "op-2");
+      await ended(session, 2);
+      expect((await cli(session)).compactions).toEqual([]);
     });
 
     it("never compacts while a run is open, and a later run's end moves the compaction", async () => {

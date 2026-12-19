@@ -357,6 +357,12 @@ export abstract class SandboxObjectBase<
    * which the daemon answers without a CLI: the harness starts containers only
    * for a prompt. Then, once per container, the egress the harness does not
    * register, and any checkout an image change left behind.
+   *
+   * **Never from a job.** The prompt is answered by the harness's own wake job,
+   * and the object's jobs run one after another from its alarm, so a job
+   * waiting on it waits for good while the container is stopped. It holds the
+   * alarm until the platform ends it, fifteen minutes on, and every call in
+   * flight to the object goes with it. A job uses {@link prepareIfRunning}.
    */
   async ensureRunning(): Promise<{ runtimeId: string }> {
     await this.#touch();
@@ -372,6 +378,19 @@ export abstract class SandboxObjectBase<
     }
     const runtimeId = await this.#prepareRuntime();
     return { runtimeId };
+  }
+
+  /**
+   * What a job uses where a call would use {@link ensureRunning}: the use
+   * marked, and a running container prepared as that prepares it. A stopped
+   * one is left stopped. Work the job submits on a harness session starts it,
+   * from the harness's wake job once this job has returned, and
+   * {@link watchEgress} prepares it there while the CLI waits for
+   * {@link EGRESS_READY}.
+   */
+  protected async prepareIfRunning(): Promise<void> {
+    await this.#touch();
+    if (this.#container.running) await this.#prepareRuntime();
   }
 
   /** What only a new container needs, done once per runtime id. */
