@@ -507,24 +507,26 @@ export abstract class HarnessSessionObject<
         });
       }
     }
+    // Awaited by nothing, a job included, so it may wait for a start.
     if (owed || ended.length > 0 || strays.length > 0)
-      void this.#afterEvents(owed, ended, strays);
+      void this.#afterEvents(owed, ended, strays, "wait");
   }
 
+  /** What the events applied leave to do: `#sync` runs it too, as a job. */
   async #afterEvents(
     owed: boolean,
     ended: readonly string[],
-    strays: readonly string[]
+    strays: readonly string[],
+    start: Start
   ): Promise<void> {
     try {
       const id = this.#session;
       if (id !== undefined)
         for (const stray of strays) await this.harness.session(id).abort(stray);
-      // Nothing awaits this, a job included, so it may wait for a start.
       for (const runId of ended) {
         if (this.runs.run(runId)?.state === "ending")
-          await this.#finish(runId, "wait");
-        else await this.#ended("wait");
+          await this.#finish(runId, start);
+        else await this.#ended(start);
       }
       if (owed && ended.length === 0) await this.#outbox.owe();
     } catch (err) {
@@ -660,7 +662,7 @@ export abstract class HarnessSessionObject<
           this.#settled(await session.wait(ops[0]!.operationId), ended) || owed;
       }
     }
-    await this.#afterEvents(owed, ended, strays);
+    await this.#afterEvents(owed, ended, strays, "leave");
     if (this.runs.busy())
       await this.jobs.push({
         id: JOBS.sync,

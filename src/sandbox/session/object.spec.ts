@@ -681,6 +681,15 @@ describe.each([CLAUDE, CODEX])("$label", (h) => {
       await session.stub.crash();
 
       await dueNow(session, "session:sync");
+      // The delivery started the container, whose CLI waits on its egress.
+      await eventually(
+        () => session.stub.fake(),
+        (fake) => fake.running
+      );
+      expect((await cli(session)).spawns).toHaveLength(1);
+
+      // The egress watch prepares it, from the alarm too.
+      await dueNow(session, "sandbox:egress-watch");
       expect(outcomes(await ended(session, 2))).toEqual([
         { status: "unanswered", reason: "cut" },
         { status: "done", text: "answer: second" }
@@ -784,16 +793,23 @@ describe.each([CLAUDE, CODEX])("$label", (h) => {
       expect(await session.stub.fake()).toEqual({ running: false, starts: 1 });
 
       await dueNow(session, "session:compact");
+      // The compaction started the container, whose CLI waits on its egress.
+      await eventually(
+        () => session.stub.fake(),
+        (fake) => fake.running
+      );
+      expect((await cli(session)).spawns).toHaveLength(1);
+      expect(await compactAt(session)).toBeUndefined();
+
+      // The egress watch prepares it, from the alarm too.
+      await dueNow(session, "sandbox:egress-watch");
       const record = await eventually(
         () => cli(session),
         (record) => record.compactions.length > 0
       );
       expect(record.compactions).toEqual([h.compaction]);
+      expect(record.spawns).toHaveLength(2);
       expect(await session.stub.fake()).toEqual({ running: true, starts: 2 });
-      expect(await compactAt(session)).toBeUndefined();
-      // What the CLI waits for is prepared by the egress watch, once the
-      // container the compaction started is up.
-      expect(await jobAt(session, "egressWatch")).toBeDefined();
       expect(await session.events()).toEqual(before);
     });
 

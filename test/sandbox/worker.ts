@@ -1,6 +1,6 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { Agent } from "agents";
-import { echoAdapter } from "agents/harness/container/daemon";
+import { CONTAINER_ENV, echoAdapter } from "agents/harness/container/daemon";
 import type { EgressRoute } from "agents/harness/container";
 import type {
   Definition,
@@ -29,8 +29,10 @@ import { withControlSession } from "../../src/sandbox/daemon/composite.js";
 import {
   sessionAdapter,
   type SessionDriver,
+  type SessionProcess,
   type SessionSpawn
 } from "../../src/sandbox/daemon/session-adapter.js";
+import { EGRESS_READY, EGRESS_WAIT_MS } from "../../src/sandbox/constants.js";
 import { CLAUDE_CODE_PROMPT_CACHE_MS } from "../../src/claude-code/cache.js";
 import { claudeCodeDriver } from "../../src/claude-code/daemon/index.js";
 import { CODEX_PROMPT_CACHE_MS } from "../../src/codex/cache.js";
@@ -375,6 +377,48 @@ function cliOf(id: DurableObjectId) {
 export const TEST_HOMES = "/sessions";
 
 /**
+ * The image's launcher, which the fakes are otherwise spawned without
+ * (`LAUNCH` in `src/sandbox/daemon/index.ts`): the CLI starts only once the
+ * object has written {@link EGRESS_READY} with this container's runtime id,
+ * and what is written to it meanwhile waits on its stdin. Past
+ * {@link EGRESS_WAIT_MS} it exits 97, as the launcher does.
+ */
+function behindEgress(id: DurableObjectId, spawn: SessionSpawn): SessionSpawn {
+  return (command, on) => {
+    const fake = fakeOf(id);
+    const runtimeId = fake.lastEnv[CONTAINER_ENV.runtimeId] ?? "";
+    // `execs` is this container's alone: a start clears it.
+    const ready = () =>
+      fake.execs.some((call) => {
+        const cmd = call.cmd.join(" ");
+        return cmd.includes(EGRESS_READY) && cmd.includes(runtimeId);
+      });
+    const stdin: string[] = [];
+    const until = Date.now() + EGRESS_WAIT_MS;
+    let cli: SessionProcess | undefined;
+    let killed = false;
+    const launch = () => {
+      if (killed) return;
+      if (ready()) {
+        cli = spawn(command, on);
+        for (const line of stdin.splice(0)) cli.write(line);
+      } else if (Date.now() > until) {
+        on.exit(97, "the sandbox never prepared this container's egress");
+      } else setTimeout(launch, 100);
+    };
+    setTimeout(launch, 0);
+    return {
+      write: (line) => (cli ? cli.write(line) : void stdin.push(line)),
+      kill: (force) => {
+        if (cli) return cli.kill(force);
+        killed = true;
+        on.exit(null, "");
+      }
+    };
+  };
+}
+
+/**
  * A session sandbox over a fake container whose daemon serves the real session
  * adapter and a CLI's real driver, talking to that CLI's fake. Every container
  * start is a new disk, so a restart has only what the sandbox kept.
@@ -396,7 +440,7 @@ abstract class TestSessionBase extends HarnessSessionObject {
       cli.fs = fs;
       const adapter = sessionAdapter({
         driver: this.driver(),
-        spawn: this.fakeSpawn(fs, cli.record, cli.holds),
+        spawn: behindEgress(ctx.id, this.fakeSpawn(fs, cli.record, cli.holds)),
         fs,
         fetch: async (input, init) => {
           const binding = fakeOf(ctx.id).intercepts.get(SESSION_HOST);
