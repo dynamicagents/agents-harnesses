@@ -197,7 +197,7 @@ batch on `main` until someone decides to release them.
 A version bump reaching `main` is what ships it: on the first green Test run for
 a commit carrying that version, `.github/workflows/release.yml` calls the train's
 release protocol, which publishes it to npm over OIDC and only then cuts the tag.
-The protocol is dev-agents' `.github/workflows/npm-release.yml`, and its comments
+The protocol is devkit's `.github/workflows/npm-release.yml`, and its comments
 hold the rest.
 
 **Core ships first, and plugins after this package.** A version here whose peer range
