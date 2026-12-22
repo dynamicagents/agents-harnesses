@@ -12,6 +12,7 @@ import {
   type LifecycleJobContext,
   type LifecycleJobs
 } from "@dynamicagents/agents-core/alarm";
+import { applySteps, type TableStep } from "@dynamicagents/agents-core/storage";
 import {
   DirectoryBackup,
   Files,
@@ -91,6 +92,22 @@ const CHECKOUT_MARKS = "/var/lib/da/checkouts";
  * snapshot, and into another sandbox seeded from one.
  */
 const INSTALL_MARKS = "/var/lib/da/installs";
+
+const STEPS: readonly TableStep[] = [
+  (sql) => {
+    // A sandbox no longer runs a CLI per run: a session sandbox
+    // (`./session/object.ts`) keeps its runs on core's ledger.
+    sql`DROP TABLE IF EXISTS sandbox_runs`;
+    sql`DROP TABLE IF EXISTS sandbox_operations`;
+    sql`CREATE TABLE IF NOT EXISTS sandbox_checkouts (
+      dir TEXT PRIMARY KEY,
+      kind TEXT NOT NULL,
+      repo TEXT,
+      backup TEXT,
+      noted_at INTEGER NOT NULL
+    )`;
+  }
+];
 
 export interface SandboxObjectConfig {
   /** Log prefix. */
@@ -236,7 +253,7 @@ export abstract class SandboxObjectBase<
      * like that.
      */
     this.#started = ctx.blockConcurrencyWhile(async () => {
-      this.#migrate();
+      applySteps(ctx.storage, "sandbox_checkouts", STEPS);
       await this.#wake.start();
     });
   }
@@ -331,21 +348,6 @@ export abstract class SandboxObjectBase<
   /** What the harness keys its workspace snapshot on, for a custom image. */
   #snapshotKey(): string {
     return `image:${this.#image()}`;
-  }
-
-  #migrate(): void {
-    const sql = this.ctx.storage.sql;
-    // A sandbox no longer runs a CLI per run: a session sandbox
-    // (`./session/object.ts`) keeps its runs on core's ledger.
-    sql.exec("DROP TABLE IF EXISTS sandbox_runs");
-    sql.exec("DROP TABLE IF EXISTS sandbox_operations");
-    sql.exec(`CREATE TABLE IF NOT EXISTS sandbox_checkouts (
-      dir TEXT PRIMARY KEY,
-      kind TEXT NOT NULL,
-      repo TEXT,
-      backup TEXT,
-      noted_at INTEGER NOT NULL
-    )`);
   }
 
   // --- the container ---------------------------------------------------------

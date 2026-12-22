@@ -4,17 +4,19 @@ import type {
   HarnessSnapshot,
   McpServerEntry
 } from "@dynamicagents/agents-core";
+import {
+  applySteps,
+  sqlOf,
+  type Sql,
+  type TableStep
+} from "@dynamicagents/agents-core/storage";
 import { MEMORY_FILE } from "./memory.js";
-import type { Sql, Transaction } from "./sql.js";
 
 /**
  * What a `think` session holds of its identity: the snapshot it took at the
  * start of its latest run. Kept in the session's own storage, so a turn
  * recovered after an eviction reads what its run started with, and a hook Think
  * calls synchronously (the system prompt, a context block) has it at hand.
- *
- * `CREATE TABLE IF NOT EXISTS`: the schema may only grow in ways that
- * statement covers, as with agents-core's own ledgers.
  */
 
 /** A server core connected for the Definition, under the id it chose. */
@@ -32,22 +34,14 @@ interface StoredSnapshot {
   prepared: number;
 }
 
-export class SessionSnapshot {
-  #ensured = false;
-
-  constructor(
-    private readonly sql: Sql,
-    private readonly transaction: Transaction
-  ) {}
-
-  /**
-   * Every value large or many enough to fill a row has one of its own: SQLite
-   * caps a row, not a value, so a soul beside the server list could be
-   * refused where the identity, holding them apart, took both.
-   */
-  #ensure(): void {
-    if (this.#ensured) return;
-    this.sql`CREATE TABLE IF NOT EXISTS da_session_snapshot (
+/**
+ * Every value large or many enough to fill a row has one of its own: SQLite
+ * caps a row, not a value, so a soul beside the server list could be refused
+ * where the identity, holding them apart, took both.
+ */
+const STEPS: readonly TableStep[] = [
+  (sql) => {
+    sql`CREATE TABLE IF NOT EXISTS da_session_snapshot (
       k INTEGER PRIMARY KEY CHECK (k = 1),
       run_id TEXT NOT NULL,
       identity_json TEXT NOT NULL,
@@ -59,39 +53,46 @@ export class SessionSnapshot {
     // A table made while a snapshot carried the agent's auth kind holds that
     // column `NOT NULL`, which every write below would fail.
     if (
-      this.sql<{ n: number }>`SELECT COUNT(*) AS n
+      sql<{ n: number }>`SELECT COUNT(*) AS n
         FROM pragma_table_info('da_session_snapshot') WHERE name = 'auth'`[0]?.n
     )
-      this.sql`ALTER TABLE da_session_snapshot DROP COLUMN auth`;
-    this.sql`CREATE TABLE IF NOT EXISTS da_session_soul (
+      sql`ALTER TABLE da_session_snapshot DROP COLUMN auth`;
+    sql`CREATE TABLE IF NOT EXISTS da_session_soul (
       k INTEGER PRIMARY KEY CHECK (k = 1),
       soul TEXT NOT NULL
     )`;
-    this.sql`CREATE TABLE IF NOT EXISTS da_session_mcp (
+    sql`CREATE TABLE IF NOT EXISTS da_session_mcp (
       position INTEGER PRIMARY KEY,
       entry_json TEXT NOT NULL
     )`;
-    this.sql`CREATE TABLE IF NOT EXISTS da_session_mcp_connected (
+    sql`CREATE TABLE IF NOT EXISTS da_session_mcp_connected (
       id TEXT PRIMARY KEY,
       server_json TEXT NOT NULL
     )`;
-    this.sql`CREATE TABLE IF NOT EXISTS da_session_skill_files (
+    sql`CREATE TABLE IF NOT EXISTS da_session_skill_files (
       skill TEXT NOT NULL,
       path TEXT NOT NULL,
       content TEXT NOT NULL,
       encoding TEXT NOT NULL,
       PRIMARY KEY (skill, path)
     )`;
-    this.sql`CREATE TABLE IF NOT EXISTS da_session_memory (
+    sql`CREATE TABLE IF NOT EXISTS da_session_memory (
       path TEXT PRIMARY KEY,
       content TEXT NOT NULL,
       written_at INTEGER NOT NULL
     )`;
-    this.#ensured = true;
+  }
+];
+
+export class SessionSnapshot {
+  private readonly sql: Sql;
+
+  constructor(private readonly storage: DurableObjectStorage) {
+    applySteps(storage, "da_session_snapshot", STEPS);
+    this.sql = sqlOf(storage);
   }
 
   #row(): StoredSnapshot | undefined {
-    this.#ensure();
     return this.sql<StoredSnapshot>`
       SELECT run_id, identity_json, version, memory_on, prepared
       FROM da_session_snapshot WHERE k = 1`[0];
@@ -112,7 +113,6 @@ export class SessionSnapshot {
   }
 
   markPrepared(runId: string): void {
-    this.#ensure();
     this.sql`UPDATE da_session_snapshot SET prepared = 1
       WHERE k = 1 AND run_id = ${runId}`;
   }
@@ -128,7 +128,6 @@ export class SessionSnapshot {
   }
 
   soul(): string {
-    this.#ensure();
     return (
       this.sql<{
         soul: string;
@@ -141,7 +140,6 @@ export class SessionSnapshot {
   }
 
   mcpServers(): McpServerEntry[] {
-    this.#ensure();
     return this.sql<{ entry_json: string }>`
       SELECT entry_json FROM da_session_mcp ORDER BY position`.map(
       (row) => JSON.parse(row.entry_json) as McpServerEntry
@@ -149,7 +147,6 @@ export class SessionSnapshot {
   }
 
   connected(): ConnectedServer[] {
-    this.#ensure();
     return this.sql<{ server_json: string }>`
       SELECT server_json FROM da_session_mcp_connected ORDER BY id`.map(
       (row) => JSON.parse(row.server_json) as ConnectedServer
@@ -157,8 +154,7 @@ export class SessionSnapshot {
   }
 
   setConnected(servers: ConnectedServer[]): void {
-    this.#ensure();
-    this.transaction(() => {
+    this.storage.transactionSync(() => {
       this.sql`DELETE FROM da_session_mcp_connected`;
       for (const server of servers) {
         this.sql`INSERT INTO da_session_mcp_connected (id, server_json)
@@ -168,7 +164,6 @@ export class SessionSnapshot {
   }
 
   skills(): DefinitionSkill[] {
-    this.#ensure();
     const skills = new Map<string, DefinitionSkill>();
     for (const row of this.sql<{
       skill: string;
@@ -204,7 +199,6 @@ export class SessionSnapshot {
 
   /** Hold `content`, written at `writtenAt`; `null` holds none. */
   setMemory(content: string | null, writtenAt: number): void {
-    this.#ensure();
     if (content === null) {
       this.sql`DELETE FROM da_session_memory WHERE path = ${MEMORY_FILE}`;
       return;
@@ -216,7 +210,6 @@ export class SessionSnapshot {
   }
 
   #memoryRow(): { content: string; written_at: number } | undefined {
-    this.#ensure();
     return this.sql<{ content: string; written_at: number }>`
       SELECT content, written_at FROM da_session_memory
       WHERE path = ${MEMORY_FILE}`[0];
@@ -231,8 +224,7 @@ export class SessionSnapshot {
     identity: HarnessAddress,
     snapshot: HarnessSnapshot
   ): void {
-    this.#ensure();
-    this.transaction(() => {
+    this.storage.transactionSync(() => {
       const definition = snapshot.definition;
       this.sql`INSERT INTO da_session_snapshot (k, run_id, identity_json,
           version, memory_on, prepared, taken_at)

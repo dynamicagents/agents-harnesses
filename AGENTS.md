@@ -47,7 +47,8 @@ The train is **agents-core → agents-harnesses → agents-plugins**:
   other: a renamed kind is every identity on it refusing every task.
 - **A session's class name and storage.** The session classes are a deployment's own
   exports; Think's tables, the run ledger's (`da_harness_*`, core's) and a session
-  sandbox's keys are read back by the next deploy.
+  sandbox's keys are read back by the next deploy. A table made here changes only by a
+  new step of its `applySteps` list, whose rules agents-core's `/storage` holds.
 - **A sandbox's `adapter` ids and `SANDBOX_CONTRACT`**, which an image built from an
   older version still speaks.
 - **The value of `PLUGIN_CONTRACT_VERSION`**, except by the rule under

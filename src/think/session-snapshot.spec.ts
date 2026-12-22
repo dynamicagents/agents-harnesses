@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { getAgentByName } from "agents";
+import { sqlOf } from "@dynamicagents/agents-core/storage";
 import { createAgentHarness } from "@dynamicagents/agents-core/testing";
 import worker, { THINK_TENANT, type TestEnv } from "../../test/worker.js";
 import { SessionSnapshot } from "./session-snapshot.js";
@@ -34,11 +35,9 @@ describe("a session's snapshot of its identity", () => {
     const stub = testEnv.TEST_AGENT.get(
       testEnv.TEST_AGENT.idFromName(`snapshot:${crypto.randomUUID()}`)
     );
-    const columns = await runInDurableObject(stub, (instance, state) => {
-      const agent = instance as unknown as {
-        sql: ConstructorParameters<typeof SessionSnapshot>[0];
-      };
-      agent.sql`CREATE TABLE da_session_snapshot (
+    const columns = await runInDurableObject(stub, (_instance, { storage }) => {
+      const sql = sqlOf(storage);
+      sql`CREATE TABLE da_session_snapshot (
         k INTEGER PRIMARY KEY CHECK (k = 1),
         run_id TEXT NOT NULL,
         identity_json TEXT NOT NULL,
@@ -48,13 +47,9 @@ describe("a session's snapshot of its identity", () => {
         prepared INTEGER NOT NULL DEFAULT 0,
         taken_at INTEGER NOT NULL
       )`;
-      agent.sql`INSERT INTO da_session_snapshot
+      sql`INSERT INTO da_session_snapshot
         VALUES (1, 'old', '{}', 'v0', 'api', 0, 1, 0)`;
-      const open = () =>
-        new SessionSnapshot(
-          (s, ...v) => agent.sql(s, ...v),
-          (run) => state.storage.transactionSync(run)
-        );
+      const open = () => new SessionSnapshot(storage);
       const snapshot = open();
       expect(snapshot.runId()).toBe("old");
       snapshot.take(
@@ -64,7 +59,7 @@ describe("a session's snapshot of its identity", () => {
       );
       // A second session's store over the same storage finds nothing to drop.
       expect(open().version()).toBe("v1");
-      return agent.sql<{ name: string }>`
+      return sql<{ name: string }>`
         SELECT name FROM pragma_table_info('da_session_snapshot')`.map(
         (c) => c.name
       );
