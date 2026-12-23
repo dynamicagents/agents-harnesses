@@ -1,6 +1,6 @@
 {
   "name": "@dynamicagents/agents-harnesses",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "The harnesses a Dynamic Agent runs on. An agent runs exactly one.",
   "keywords": [
     "ai-agents",
@@ -131,7 +131,7 @@
     "@cloudflare/sandbox": "^1.0.1",
     "@cloudflare/think": "^0.23.0",
     "@cloudflare/vitest-plugin": "^1.4.4",
-    "@dynamicagents/agents-core": "^0.29.0",
+    "@dynamicagents/agents-core": "^0.29.1",
     "@dynamicagents/devkit": "^0.1.0",
     "@modelcontextprotocol/client": "^2.0.0",
     "@types/node": "^26.5.1",
