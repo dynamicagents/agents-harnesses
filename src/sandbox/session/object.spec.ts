@@ -3,6 +3,7 @@ import { runInDurableObject } from "cloudflare:test";
 import type { HarnessEvent } from "@dynamicagents/agents-core";
 import type { LifecycleJob } from "@dynamicagents/agents-core/alarm";
 import type { SessionRuns } from "@dynamicagents/agents-core/harness";
+import { sqlOf } from "@dynamicagents/agents-core/storage";
 import {
   eventually,
   freshSession,
@@ -986,6 +987,17 @@ describe.each([CLAUDE, CODEX])("$label", (h) => {
           ).rejects.toThrow(/runs context/);
         });
       }
+    });
+
+    // A renamed owner starts over at its first step, on tables already changed.
+    it("keeps its tables under the owners released", async () => {
+      const session = await freshSession("owners", h.cli);
+      expect(
+        await runInDurableObject(session.stub, (_, state) =>
+          sqlOf(state.storage)<{ owner: string }>`
+            SELECT owner FROM da_schema ORDER BY owner`.map((r) => r.owner)
+        )
+      ).toEqual(["da_harness_runs", "sandbox_checkouts"]);
     });
 
     it("keeps the runs and the scope through a reclaim, and starts a fresh conversation", async () => {

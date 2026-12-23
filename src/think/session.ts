@@ -81,7 +81,7 @@ import {
   pushSessionEvents,
   reportToStub,
   SESSION_EVENT_PAGE,
-  SessionRuns,
+  sessionRunsOn,
   TASK_RETENTION_MS
 } from "@dynamicagents/agents-core/harness";
 import { SessionSnapshot, type ConnectedServer } from "./session-snapshot.js";
@@ -238,16 +238,10 @@ export abstract class ThinkSessionAgent<
   override sendReasoning = SEND_REASONING;
 
   /** The run ledger. */
-  readonly runs = new SessionRuns(
-    (strings, ...values) => this.sql(strings, ...values),
-    (fn) => this.ctx.storage.transactionSync(fn)
-  );
+  readonly runs = sessionRunsOn(this.ctx.storage);
 
   /** What this session holds of its identity, taken as each run starts. */
-  readonly identitySnapshot = new SessionSnapshot(
-    (strings, ...values) => this.sql(strings, ...values),
-    (fn) => this.ctx.storage.transactionSync(fn)
-  );
+  readonly identitySnapshot = new SessionSnapshot(this.ctx.storage);
 
   abstract override getModel(): ThinkModel;
   /** Compact once the stamped history estimate crosses this. */

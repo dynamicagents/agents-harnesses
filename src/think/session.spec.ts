@@ -9,6 +9,7 @@ import type {
 } from "@cloudflare/think";
 import type { UIMessage } from "ai";
 import { RUN_ABORTED, type HarnessEvent } from "@dynamicagents/agents-core";
+import { sqlOf } from "@dynamicagents/agents-core/storage";
 import type { TestEnv, TestSession } from "../../test/worker.js";
 
 /**
@@ -202,6 +203,17 @@ describe("a run's work", () => {
           SELECT COUNT(*) AS n FROM da_harness_ops WHERE internal = 1`[0]?.n
       ).toBe(1);
     });
+  });
+});
+
+describe("the owners of a session's tables", () => {
+  // A renamed owner starts over at its first step, on tables already changed.
+  it("are the names released", async () => {
+    const owners = await runInDurableObject(session(), (_instance, state) =>
+      sqlOf(state.storage)<{ owner: string }>`
+        SELECT owner FROM da_schema ORDER BY owner`.map((r) => r.owner)
+    );
+    expect(owners).toEqual(["da_harness_runs", "da_session_snapshot"]);
   });
 });
 
