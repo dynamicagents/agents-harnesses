@@ -10,4 +10,4 @@
  * Written by `npm run probe:codex -- --record`, never by hand: the value and
  * the capture move together. AGENTS.md's "Updating Codex" is the procedure.
  */
-export const VERIFIED_CODEX_VERSION = "0.177.4";
+export const VERIFIED_CODEX_VERSION = "0.180.0";
