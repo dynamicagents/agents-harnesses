@@ -50,7 +50,7 @@ puts to the person at once. Each returns at once too, and the turn goes on.
   and offers options with a description or an example. MCP tools are deferred in
   Codex, and the server's instructions are what names `ask_user` to the model.
 
-Codex also offers the model a tool that messages the person mid-turn, and no setting
+Codex also offers some models a tool that messages the person mid-turn, and no setting
 turns it off. Its message is said as text the moment it is sent, and is never the
 run's answer or an ask; a reply arrives as the next input. Each is logged, so a
 question asked that way shows up there. Codex's other question tool, in the deferred
@@ -186,16 +186,16 @@ is for core's own models. And an image whose daemon runs the driver, from
 `VERIFIED_CODEX_VERSION`:
 
 ```ts
-// The image's daemon entry, bundled by the deployment. CODEX_MODEL is the
-// deployment's own: a model its gateway serves.
+// The image's daemon entry, bundled by the deployment.
 serveSandboxDaemon({
-  driver: codexDriver({ id: "codex", model: CODEX_MODEL, effort: "high" })
+  driver: codexDriver({ id: "codex", model: "sol", effort: "high" })
 });
 ```
 
-**Name the model.** Unset, Codex asks for its own default, which can be a model the
-API does not serve yet, and Unified Billing refuses one it does not serve (error
-2049).
+**Name the model**, by its family for the newest AI Gateway serves (`CODEX_MODELS` in
+`../models/openai.ts`) or by a full id. Unset, Codex asks for its own default, which can be a
+model the API does not serve yet, and Unified Billing refuses one it does not serve
+(error 2049). `codexModel` gives a family's id to code that calls the API itself.
 
 A deployment's `env` for the driver cannot set `CODEX_HOME`: the daemon mirrors only
 the conversations and the memory baseline under the session's own.
@@ -209,7 +209,7 @@ beyond Codex's own tools is the Definition's.
 **The conversation outlives the container.** The daemon mirrors each session's
 `.codex/sessions`, which is all Codex needs to resume a thread, and the thread's id
 with the Definition version its soul was applied with. A new container restores them
-and resumes. A thread Codex cannot resume is started anew in the same run, with a note
+and resumes, on the model and effort the deployment names now. A thread Codex cannot resume is started anew in the same run, with a note
 saying so.
 
 **A process that dies mid-run ends the run** `unanswered`, and the next run resumes

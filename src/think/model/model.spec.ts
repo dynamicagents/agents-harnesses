@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { generateText, streamText } from "ai";
+import { CODEX_MODELS } from "../../models/openai.js";
 import { catalogModel } from "./catalog.js";
 import { GATEWAY_METADATA_MAX, gatewayLogFields } from "./gateway-log.js";
 import { workersAIModel } from "./workers-ai.js";
@@ -326,6 +327,17 @@ describe("an AI Gateway catalog model", () => {
       JSON.stringify({ agent: "a", taskId: "t1" })
     );
     expect(native[0]?.headers["cf-aig-event-id"]).toBe("t1");
+  });
+
+  it("asks OpenAI for a family's newest model", async () => {
+    const { ai, native } = recordingBinding(responsesReply);
+    await generateText({
+      model: catalogModel({ AI: ai }, { slug: "openai/sol" }),
+      prompt: "hi"
+    });
+    expect(native[0]?.body).toEqual(
+      expect.objectContaining({ model: CODEX_MODELS.sol })
+    );
   });
 
   it("writes an OpenAI slug as an unstored Responses request", async () => {

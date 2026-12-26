@@ -38,4 +38,5 @@ export type {
   LineState,
   RateLimitInfo
 } from "./events.js";
-export type { EffortLevel } from "./config.js";
+export { CLAUDE_FAMILIES } from "./config.js";
+export type { ClaudeFamily, ClaudeModel, EffortLevel } from "./config.js";

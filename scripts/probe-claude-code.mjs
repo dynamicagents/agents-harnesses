@@ -26,10 +26,11 @@
  * runs; one sent while the answer streams; an abort with an input queued
  * behind it; a new Definition version, which respawns the CLI on the same
  * conversation; and `/compact`. Then the session opens again on an empty disk
- * from what the adapter kept, as in a new container, and resumes; and a
- * session whose conversation is gone makes no model call. `--live` runs the
- * plain run, the new version, the new container and the missing conversation:
- * the rest is scripted by the fake.
+ * from what the adapter kept, as in a new container, and resumes on another
+ * family; each family runs once; a family the gateway refuses fails its run;
+ * and a session whose conversation is gone makes no model call. `--live` runs the plain run, the new version, the new
+ * container, the families and the missing conversation: the rest is scripted by
+ * the fake.
  *
  * A failed check exits 1. What differs from the recorded capture is reported
  * and is not a failure: it is what a reviewer reads before taking the bump.
@@ -97,6 +98,11 @@ const ASK_TOOL = "mcp__harness__ask_user";
  * conversation's files were never kept.
  */
 const UNKNOWN_SESSION = randomUUID();
+/** What a gateway that may not serve a model answers. */
+const REFUSAL = {
+  type: "error",
+  error: { type: "permission_error", message: "probe: this model is refused" }
+};
 /** Carries a request's index through the gateway; removed before upstream. */
 const PROBE_ID = "x-claude-code-probe-id";
 
@@ -146,6 +152,12 @@ if (record && live) {
     "--record takes an offline run: a live run's traffic depends on the account."
   );
 }
+/**
+ * The family the session runs on, and the one the next release's deployment
+ * names, on which a new container resumes the conversation.
+ */
+const MODEL = "opus";
+const NEXT_MODEL = "sonnet";
 /** What `--live` reaches AI Gateway with. Read once, and never printed. */
 const gatewayLive = live
   ? {
@@ -225,6 +237,7 @@ const { ANTHROPIC_PLACEHOLDER_HOST, API_KEY_PLACEHOLDER } = await dist(
   "claude-code/placeholder.js"
 );
 const { parseStream } = await dist("claude-code/events.js");
+const { CLAUDE_FAMILIES } = await dist("claude-code/config.js");
 const { VERIFIED_CLAUDE_CODE_VERSION } = await dist("claude-code/verified.js");
 
 // --- which version ------------------------------------------------------------
@@ -253,6 +266,8 @@ const check = (name, ok, detail) => checks.push({ name, ok, detail });
 const requests = [];
 /** Every request outside the hosts the probe stands in for. */
 const refused = [];
+/** Whether the gateway refuses every model, as it does one it may not serve. */
+let refusing = false;
 /** Paths the fake answered 404. */
 const unanswered = [];
 /** The JSON-RPC methods the session's tools were asked. */
@@ -330,6 +345,7 @@ try {
           }
         );
       }
+      if (refusing) return Response.json(REFUSAL, { status: 403 });
       const upstream = new Request(`https://${HOST}/${endpoint}`, request);
       const answer = await fake(upstream, requests[id]);
       if (answer.status === 404) unanswered.push(pathOf(upstream.url));
@@ -342,25 +358,29 @@ try {
   const proxy = await listen(egress);
   const proxyUrl = `http://127.0.0.1:${proxy.address().port}`;
 
-  const adapter = sessionAdapter({
-    driver: claudeCodeDriver({
-      id: "probe",
-      env: {
-        HTTP_PROXY: proxyUrl,
-        http_proxy: proxyUrl,
-        // HTTPS too, though nothing should use it: a client that does reaches
-        // the proxy's `CONNECT` refusal and the report, not the network.
-        HTTPS_PROXY: proxyUrl,
-        https_proxy: proxyUrl,
-        TMPDIR: tmp
-      }
-    }),
-    spawn: tee(nodeSessionSpawn({ prefix: [], cwd: work })),
-    fs: nodeSessionFs,
-    fetch: sessionHost,
-    homes,
-    syncIntervalMs: 1_000
-  });
+  /** The daemon of a deployment that names `model`. */
+  const adapterOn = (model) =>
+    sessionAdapter({
+      driver: claudeCodeDriver({
+        id: "probe",
+        model,
+        env: {
+          HTTP_PROXY: proxyUrl,
+          http_proxy: proxyUrl,
+          // HTTPS too, though nothing should use it: a client that does reaches
+          // the proxy's `CONNECT` refusal and the report, not the network.
+          HTTPS_PROXY: proxyUrl,
+          https_proxy: proxyUrl,
+          TMPDIR: tmp
+        }
+      }),
+      spawn: tee(nodeSessionSpawn({ prefix: [], cwd: work })),
+      fs: nodeSessionFs,
+      fetch: sessionHost,
+      homes,
+      syncIntervalMs: 1_000
+    });
+  const adapter = adapterOn(MODEL);
 
   const kept = [];
   const session = await open(adapter, "probe-session", [], kept);
@@ -509,10 +529,16 @@ try {
     );
   }
 
-  // A new container: a disk with nothing on it, and what the adapter kept.
+  // A new container: a disk with nothing on it, and what the adapter kept. Of
+  // a release whose deployment names another model, or whose family moved.
   await session.close();
   rmSync(homes, { recursive: true, force: true });
-  const restored = await open(adapter, "probe-session", [...kept], kept);
+  const restored = await open(
+    adapterOn(NEXT_MODEL),
+    "probe-session",
+    [...kept],
+    kept
+  );
   runs.restored = await run(restored, "restored", SAY.plain);
   checkRun("run in a new container", runs.restored);
   check(
@@ -520,7 +546,44 @@ try {
     initOf(runs.restored)?.session_id === conversation,
     `${conversation} → ${initOf(runs.restored)?.session_id}`
   );
+  check(
+    "a resumed conversation runs on the model its deployment names now, not the one it was saved with",
+    isFamily(MODEL, modelsOf(runs.plain)) &&
+      isFamily(NEXT_MODEL, modelsOf(runs.restored)),
+    `${modelsOf(runs.plain)} → ${modelsOf(runs.restored)}`
+  );
   await restored.close();
+
+  const families = {};
+  for (const family of CLAUDE_FAMILIES) {
+    const own = await open(adapterOn(family), `probe-${family}`, [], []);
+    const turn = await run(own, family, SAY.plain);
+    await own.close();
+    checkRun(`${family} run`, turn);
+    const models = modelsOf(turn);
+    check(
+      `${family} is resolved to one model of its family`,
+      isFamily(family, models),
+      models.join(", ") || "no model call"
+    );
+    families[family] = models.join();
+  }
+
+  if (!live) {
+    // Not in the capture: no run of a deployment that works looks like it.
+    refusing = true;
+    const barred = await open(adapterOn(MODEL), "probe-barred", [], []);
+    const turn = await run(barred, "barred", SAY.plain);
+    await barred.close();
+    refusing = false;
+    check(
+      "a family whose model is refused fails the run, and no older model answers it",
+      turn.outcome?.status !== "done" &&
+        modelsOf(turn).length === 1 &&
+        isFamily(MODEL, modelsOf(turn)),
+      `${modelsOf(turn).join(" → ")}: ${JSON.stringify(turn.outcome)}`
+    );
+  }
 
   // Last, and the count is taken before it: this one must make no model call,
   // and a request made after it could only be its own.
@@ -613,6 +676,7 @@ try {
     version,
     // What the fake answered, so a spec reading the runs knows what to expect.
     fake: { reply: REPLY, answers: ANSWERS, usage: USAGE },
+    families,
     requests: requests.map(({ method, path, headers }) => ({
       method,
       path,
@@ -854,6 +918,19 @@ function texts(turn) {
 
 function requestsOf(turn) {
   return requests.slice(turn.requestsFrom, turn.requestsTo);
+}
+
+/** The models a run's conversation asked for, each once. */
+function modelsOf(turn) {
+  return [...new Set(modelCalls(turn).map((r) => r.body?.model))];
+}
+
+/** Whether `models` is one full id of `family`: a model, and not its alias. */
+function isFamily(family, models) {
+  return (
+    models.length === 1 &&
+    new RegExp(`^claude-${family}-\\d`).test(models[0] ?? "")
+  );
 }
 
 /** The run's calls to the model in the main conversation: the ones that carry a soul. */
@@ -1332,6 +1409,12 @@ function report(capture) {
     `\nThe session's tools were asked: ${[...new Set(toolCalls)].join(", ") || "nothing"}`
   );
 
+  console.log(
+    `The families: ${Object.entries(capture.families)
+      .map(([family, model]) => `${family} is ${model}`)
+      .join(", ")}`
+  );
+
   if (!existsSync(CAPTURE)) {
     console.log("\nNo recorded capture to compare with.");
     return;
@@ -1372,6 +1455,11 @@ function report(capture) {
       for (const key of a)
         if (!b.has(key)) changes.push(`- ${kind} field ${key}`);
     }
+  }
+
+  for (const [family, model] of Object.entries(capture.families)) {
+    const old = before.families?.[family];
+    if (old !== model) changes.push(`${family}: ${old ?? "none"} → ${model}`);
   }
 
   console.log(`\nAgainst the capture of ${before.version}:`);

@@ -56,10 +56,13 @@ export default {
         "./sandbox",
         "./sandbox/daemon"
       ],
+      // OpenAI's model families: no subpath, but the one mapping `/codex` and
+      // `/think/model` share, so that neither reaches the other's directory.
+      "./think/model": ["./models"],
       // A session sandbox: its object, its harness and its egress rule.
-      "./codex": ["./sandbox"],
+      "./codex": ["./models", "./sandbox"],
       // The Codex app-server as a sandbox daemon's driver, with this harness's cards.
-      "./codex/daemon": ["./codex", "./sandbox", "./sandbox/daemon"]
+      "./codex/daemon": ["./codex", "./models", "./sandbox", "./sandbox/daemon"]
     },
 
     /**

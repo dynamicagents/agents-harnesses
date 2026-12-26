@@ -5,6 +5,7 @@ import {
   type LanguageModel,
   type LanguageModelMiddleware
 } from "ai";
+import { codexModel } from "../../models/openai.js";
 import type { AiEnv } from "./env.js";
 import type { GatewayLogFields } from "./gateway-log.js";
 import { workersAIToolCallIds } from "./tool-call-ids.js";
@@ -13,7 +14,10 @@ import { workersAIToolCallIds } from "./tool-call-ids.js";
 export interface CatalogModelOptions extends GatewayLogFields {
   /**
    * `"<provider>/<model>"`: the provider slug AI Gateway's directory lists, then
-   * that provider's own model id — `"openai/gpt-5.5"`. A `@cf/...` id is a
+   * that provider's own model id, `"openai/gpt-5.5"`. OpenAI's may be a family
+   * instead, `"openai/sol"`, for its newest model
+   * ({@link file://../../models/openai.ts CODEX_MODELS}); every other provider's
+   * is an id. A `@cf/...` id is a
    * Workers AI model and belongs in
    * {@link file://./workers-ai.ts workersAIModel} instead; this function has
    * nothing to add to one.
@@ -134,8 +138,8 @@ export function catalogModel(
 }
 
 /**
- * The model id OpenAI knows itself by, for an `openai/*` slug, and `undefined`
- * for every other provider.
+ * The model id OpenAI knows itself by, for an `openai/*` slug, a family's
+ * newest included, and `undefined` for every other provider.
  *
  * A catalog slug names the provider and then that provider's own id, and the
  * provider-native path needs the second half alone: the provider is read from
@@ -143,7 +147,9 @@ export function catalogModel(
  */
 function openAIModelOf(slug: string): string | undefined {
   const prefix = "openai/";
-  return slug.startsWith(prefix) ? slug.slice(prefix.length) : undefined;
+  return slug.startsWith(prefix)
+    ? codexModel(slug.slice(prefix.length))
+    : undefined;
 }
 
 /**

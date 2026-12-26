@@ -26,4 +26,10 @@ export { CodexSession, codexHarness } from "./session.js";
 export { codexEgress } from "./egress.js";
 export type { CodexEgressOptions } from "./egress.js";
 export { OPENAI_PLACEHOLDER_HOST } from "./placeholder.js";
+export {
+  CODEX_MODELS,
+  codexModel,
+  type CodexFamily,
+  type CodexModel
+} from "../models/openai.js";
 export { VERIFIED_CODEX_VERSION } from "./verified.js";

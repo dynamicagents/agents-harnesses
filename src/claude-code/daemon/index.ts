@@ -24,7 +24,7 @@ import {
   SESSION_HOST,
   SESSION_PATHS
 } from "../../sandbox/constants.js";
-import type { EffortLevel } from "../config.js";
+import type { ClaudeModel, EffortLevel } from "../config.js";
 import {
   parseStream,
   toProgress,
@@ -37,8 +37,12 @@ import { VERIFIED_CLAUDE_CODE_VERSION } from "../verified.js";
 export interface ClaudeCodeDriverOptions {
   /** Reported in the daemon's `hello`, and what the sandbox's config names as its adapter. */
   id?: string;
-  /** Unset, the CLI picks its own. */
-  model?: string;
+  /**
+   * A family, for its newest model, or a full id. Every launch names it, a
+   * resume included, so a conversation moves with its deployment. Unset, the
+   * CLI picks its own.
+   */
+  model?: ClaudeModel;
   /** See {@link EffortLevel}. */
   effort?: EffortLevel;
   /** Who the session's own commits are attributed to: every git it starts, a submodule's and an amend's included. */
@@ -194,6 +198,8 @@ function argv(
  * The session's environment. No autoupdate: the image is pinned, and an update
  * would move the wire shape the egress and the parser are written against. No
  * nonessential traffic: telemetry and feature-flag fetches, off at the source.
+ * No model access fallback: refused a family's model, the CLI would answer on
+ * an older one of that family, so a family would not say which model ran.
  *
  * Git's identity is an environment, not a `git config`: every git the session
  * starts inherits it, and it outranks every config level. Both pairs, because
@@ -211,6 +217,7 @@ function sessionEnv(options: ClaudeCodeDriverOptions): Record<string, string> {
   return {
     DISABLE_AUTOUPDATER: "1",
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+    CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: "1",
     ...(options.maxSubagentDepth === undefined
       ? {}
       : {

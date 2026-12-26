@@ -5,6 +5,7 @@ import type { RunPrelude } from "../../sandbox/session/wire.js";
 import { MemoryFs } from "../../../test/sandbox/fake-cli.js";
 import { TEST_DEFINITION } from "../../../test/sandbox/definition.js";
 import { itemCompletedCard } from "../cards.js";
+import { CODEX_MODELS, type CodexModel } from "../../models/openai.js";
 import { OPENAI_PLACEHOLDER_HOST } from "../placeholder.js";
 import { VERIFIED_CODEX_VERSION } from "../verified.js";
 import {
@@ -32,10 +33,10 @@ const prelude = (over: Partial<RunPrelude> = {}): RunPrelude => ({
 });
 
 /** A connection, what it wrote, and the app-server's side of the wire. */
-function connect(start: Partial<ConnectionStart> = {}) {
+function connect(start: Partial<ConnectionStart> = {}, model?: CodexModel) {
   const sent: Record<string, unknown>[] = [];
   let killed = 0;
-  const connection = codexDriver().connect(
+  const connection = codexDriver({ model }).connect(
     {
       write: (line) => sent.push(JSON.parse(line) as Record<string, unknown>),
       kill: () => (killed += 1)
@@ -160,6 +161,14 @@ describe("the home it renders", () => {
     );
     // Plugins it would sync from OpenAI's marketplace are off.
     expect(config).toContain("plugins = false");
+  });
+
+  it("asks for a family's newest model", async () => {
+    const fs = new MemoryFs();
+    await codexDriver({ model: "sol" }).render(prelude(), HOME, fs);
+    expect(fs.text(`${HOME}/.codex/config.toml`)).toContain(
+      `model = "${CODEX_MODELS.sol}"`
+    );
   });
 
   it("renders a provider the deployment gives it: its table, its settings and its files", async () => {
@@ -377,6 +386,15 @@ describe("the handshake", () => {
       expect(wire.methods()).not.toContain("turn/start");
     }
   );
+
+  it("resumes on the model its deployment names, since a thread otherwise keeps the one it was saved with", () => {
+    const wire = connect({ resume: "th-1" }, "luna");
+    wire.reply("initialize", {});
+    expect(wire.last("thread/resume").params).toMatchObject({
+      threadId: "th-1",
+      model: CODEX_MODELS.luna
+    });
+  });
 
   it("names a resumed conversation at once when its Definition is the same", () => {
     const wire = connect({ resume: "th-1" });
