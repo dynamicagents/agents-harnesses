@@ -121,6 +121,18 @@ keeps the runs, their events and the scope: the event numbers never restart unde
 cursor. The next run starts a fresh conversation. A session reclaims itself a week after its last
 use, so a deployment keeps no list of sessions to sweep.
 
+**The disk is kept, and is the agent's to clean.** What a session clones and installs stays in its
+container's snapshot from one run to the next, and nothing here deletes any of it. A run that starts
+with less than 33% of the disk free is told so after its input, in a `<workspace_disk>` tag that says
+how full the disk is, asks it to make room, and names what takes the most, by the image's `du`
+([`daemon/disk.ts`](./daemon/disk.ts)). The transcript and the log get a line too. A run is told only
+as it starts, so one that fills the disk by itself is not warned, and a full disk ends the CLI and
+lets no later run start until a new image or a reclaim: size `diskMb` for the largest task.
+
+**A new image empties the disk.** It drops the snapshot, and a session records no checkout for a
+backup to bring back, so unpushed work goes with it. The conversation is kept by the object, and the
+next run resumes it.
+
 **An idle conversation compacts before its prompt cache lapses**: five minutes before, by the
 lifetime each CLI's session class declares (`promptCacheMs`), counted from the CLI's last model call.
 The compaction then reads the conversation cached, and the next run starts on a short one rather

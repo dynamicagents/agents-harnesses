@@ -24,6 +24,7 @@ import {
   type RunPrelude,
   type SessionEvent
 } from "../session/wire.js";
+import { lowDisk, type SessionDisk } from "./disk.js";
 
 /**
  * A long-lived agent CLI as a harness session: one process per session, kept
@@ -206,6 +207,8 @@ export interface SessionAdapterOptions {
    * anything is restored or rendered into it.
    */
   seedHome?(home: string): Promise<void>;
+  /** The disk a run is told about when it starts low (`./disk.ts`). Unset, none is. */
+  disk?: SessionDisk;
   /** How long an interrupted run has to wind down before its process is killed. */
   abortGraceMs?: number;
   /** How often a running run's state directories are kept. */
@@ -383,6 +386,9 @@ class LiveSession implements AdapterSession {
       const committed = reuse ? true : await this.#commitMemory();
       const prelude = reuse ? this.#process!.prelude : await this.#pull();
       if (!reuse) await this.#render(prelude, committed);
+      // Before the process is looked at: one that dies while the disk is read
+      // is replaced below, where between there and the write it would not be.
+      const input = compaction ? text : await this.#withLowDisk(run, text);
       if (this.#closed)
         run.end({ status: "unanswered", reason: "the session closed" });
       // One that never named its conversation could not bring it onto its
@@ -394,7 +400,7 @@ class LiveSession implements AdapterSession {
         await this.#spawn(prelude);
       if (turn.signal.aborted) abort();
       if (run.open && !run.aborting) {
-        this.#write(run, text);
+        this.#write(run, input);
         for (const steered of run.held.splice(0)) this.#write(run, steered);
       }
       const outcome = await run.ended;
@@ -464,6 +470,38 @@ class LiveSession implements AdapterSession {
       process.handle.kill(true);
       run.end({ status: "unanswered", reason: "aborted" });
     }, this.#options.abortGraceMs ?? ABORT_GRACE_MS);
+  }
+
+  /**
+   * `text`, and after it that the disk is low, if it is. Not after a text that
+   * starts with a slash, which the CLI may take for a command and all that
+   * follows for its arguments. A disk that cannot be read costs the run nothing.
+   */
+  async #withLowDisk(run: Run, text: string): Promise<string> {
+    const { disk, driver } = this.#options;
+    if (!disk || text.trimStart().startsWith("/")) return text;
+    const own = [
+      ...driver.stateDirs.map((dir) => `${this.#home}/${dir}`),
+      driver.memoryDir(this.#home)
+    ].map((path) => {
+      const [top] = path.slice(this.#home.length + 1).split("/");
+      return `${this.#home}/${top}`;
+    });
+    const log = (message: string) => this.#context.log("warn", message);
+    try {
+      const low = await lowDisk(disk, this.#home, own, log);
+      if (!low) return text;
+      log(low.summary);
+      this.#emit({
+        kind: "note",
+        note: { key: `${run.operationId}:disk`, text: low.summary },
+        label: driver.label
+      });
+      return `${text}\n\n${low.notice}`;
+    } catch (err) {
+      log(`the disk was not read: ${String(err)}`);
+      return text;
+    }
   }
 
   async #pull(): Promise<RunPrelude> {

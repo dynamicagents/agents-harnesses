@@ -25,10 +25,16 @@ import { AGENT_HOME, AGENT_UID } from "../agent-exec.js";
 import { EGRESS_READY, EGRESS_WAIT_MS } from "../constants.js";
 import { SANDBOX_ROOT } from "../workspace.js";
 import { withControlSession } from "./composite.js";
-import { nodeSessionFs, nodeSessionSpawn, seedHome } from "./node.js";
+import {
+  nodeSessionDisk,
+  nodeSessionFs,
+  nodeSessionSpawn,
+  seedHome
+} from "./node.js";
 import { sessionAdapter, type SessionDriver } from "./session-adapter.js";
 
 export { withControlSession } from "./composite.js";
+export type { DiskEntry, SessionDisk } from "./disk.js";
 export {
   sessionAdapter,
   type DriverSignal,
@@ -126,6 +132,7 @@ export function sandboxAdapter(
         cwd: SANDBOX_ROOT
       }),
       fs: nodeSessionFs,
+      disk: nodeSessionDisk([SANDBOX_ROOT, "/tmp"]),
       homes: SESSION_HOMES,
       seedHome: (home) => seedHome(SESSION_SKELETON, home, SESSION_HOMES)
     })

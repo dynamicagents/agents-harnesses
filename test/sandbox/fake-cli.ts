@@ -1,3 +1,4 @@
+import type { DiskEntry, SessionDisk } from "../../src/sandbox/daemon/disk.js";
 import type { SessionFs } from "../../src/sandbox/daemon/session-adapter.js";
 
 /**
@@ -69,6 +70,38 @@ export class MemoryFs implements SessionFs {
   text(path: string): string | null {
     const file = this.#files.get(path);
     return file ? new TextDecoder().decode(file.data) : null;
+  }
+}
+
+/** How full a session's disk is, as a spec sets it. */
+export interface DiskState {
+  free: number;
+  total: number;
+  /** What {@link SessionDisk.largest} answers, with `~` for the session's home. */
+  entries: DiskEntry[];
+  /** What cannot be read. */
+  broken?: "space" | "largest";
+}
+
+/** The room on that disk, with room to spare until a spec says otherwise. */
+export class FakeDisk implements SessionDisk {
+  state: DiskState = { free: 14e9, total: 16e9, entries: [] };
+  /** Each call, by name, in order. */
+  readonly calls: ("space" | "largest")[] = [];
+
+  async space(): Promise<{ free: number; total: number }> {
+    this.calls.push("space");
+    if (this.state.broken === "space") throw new Error("statfs failed");
+    return { free: this.state.free, total: this.state.total };
+  }
+
+  async largest(home: string): Promise<DiskEntry[]> {
+    this.calls.push("largest");
+    if (this.state.broken === "largest") throw new Error("du ran past 10 s");
+    return this.state.entries.map(({ path, bytes }) => ({
+      path: path.replace(/^~/, home),
+      bytes
+    }));
   }
 }
 
