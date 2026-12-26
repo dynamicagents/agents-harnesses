@@ -279,8 +279,8 @@ sent while the answer streams; an abort with an input queued behind it; a new
 Definition version, which respawns the CLI on the same conversation; and `/compact`.
 The session then opens again on an empty disk from what the adapter kept, as in a new
 container, and resumes on another family; each family in `CLAUDE_FAMILIES` runs once in
-a session of its own; and a session whose conversation is gone must make no model
-call. `--live` runs the plain run, the new version, the new container, the families and
+a session of its own; a family the gateway refuses must fail its run; and a session
+whose conversation is gone must make no model call. `--live` runs the plain run, the new version, the new container, the families and
 the missing conversation, since the rest is scripted by the fake. Its client's own startup
 requests are expected; `/v1/messages` is what the missing conversation must not reach.
 
@@ -304,7 +304,8 @@ requests are expected; `/v1/messages` is what the missing conversation must not 
   hook prints;
 - a new container does not restore the conversation and resume it, or resumes it on the
   model it was saved with rather than the one its deployment names;
-- a family is not resolved to one model of its own;
+- a family is not resolved to one model of its own, or one the gateway refuses is
+  answered on another model;
 - a resume of a conversation that is gone does not end the run saying why, or spends a
   model call doing it;
 - a model call does not reach the gateway at Anthropic's path;
@@ -453,7 +454,8 @@ and names the pages it reads.
 
 **Claude's families move with the Claude Code pin.** The CLI resolves them, so there is
 no table to edit here: "Updating Claude Code" is the whole of it, and its report names
-what each family became.
+what each family became. AI Gateway has to serve those models before the pin moves,
+because the driver keeps the CLI from answering a refused family on an older one.
 
 **OpenAI's are `CODEX_MODELS`** (`src/codex/models.ts`), one mapping for `/codex` and
 `/think`, because a family that meant two models would be two intentions under one name.

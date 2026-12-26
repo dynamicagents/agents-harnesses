@@ -27,8 +27,8 @@
  * behind it; a new Definition version, which respawns the CLI on the same
  * conversation; and `/compact`. Then the session opens again on an empty disk
  * from what the adapter kept, as in a new container, and resumes on another
- * family; each family runs once; and a session whose conversation is gone makes
- * no model call. `--live` runs the plain run, the new version, the new
+ * family; each family runs once; a family the gateway refuses fails its run;
+ * and a session whose conversation is gone makes no model call. `--live` runs the plain run, the new version, the new
  * container, the families and the missing conversation: the rest is scripted by
  * the fake.
  *
@@ -98,6 +98,11 @@ const ASK_TOOL = "mcp__harness__ask_user";
  * conversation's files were never kept.
  */
 const UNKNOWN_SESSION = randomUUID();
+/** What a gateway that may not serve a model answers. */
+const REFUSAL = {
+  type: "error",
+  error: { type: "permission_error", message: "probe: this model is refused" }
+};
 /** Carries a request's index through the gateway; removed before upstream. */
 const PROBE_ID = "x-claude-code-probe-id";
 
@@ -261,6 +266,8 @@ const check = (name, ok, detail) => checks.push({ name, ok, detail });
 const requests = [];
 /** Every request outside the hosts the probe stands in for. */
 const refused = [];
+/** Whether the gateway refuses every model, as it does one it may not serve. */
+let refusing = false;
 /** Paths the fake answered 404. */
 const unanswered = [];
 /** The JSON-RPC methods the session's tools were asked. */
@@ -338,6 +345,7 @@ try {
           }
         );
       }
+      if (refusing) return Response.json(REFUSAL, { status: 403 });
       const upstream = new Request(`https://${HOST}/${endpoint}`, request);
       const answer = await fake(upstream, requests[id]);
       if (answer.status === 404) unanswered.push(pathOf(upstream.url));
@@ -559,6 +567,22 @@ try {
       models.join(", ") || "no model call"
     );
     families[family] = models.join();
+  }
+
+  if (!live) {
+    // Not in the capture: no run of a deployment that works looks like it.
+    refusing = true;
+    const barred = await open(adapterOn(MODEL), "probe-barred", [], []);
+    const turn = await run(barred, "barred", SAY.plain);
+    await barred.close();
+    refusing = false;
+    check(
+      "a family whose model is refused fails the run, and no older model answers it",
+      turn.outcome?.status !== "done" &&
+        modelsOf(turn).length === 1 &&
+        isFamily(MODEL, modelsOf(turn)),
+      `${modelsOf(turn).join(" → ")}: ${JSON.stringify(turn.outcome)}`
+    );
   }
 
   // Last, and the count is taken before it: this one must make no model call,

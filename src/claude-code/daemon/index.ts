@@ -198,6 +198,8 @@ function argv(
  * The session's environment. No autoupdate: the image is pinned, and an update
  * would move the wire shape the egress and the parser are written against. No
  * nonessential traffic: telemetry and feature-flag fetches, off at the source.
+ * No model access fallback: refused a family's model, the CLI would answer on
+ * an older one of that family, so a family would not say which model ran.
  *
  * Git's identity is an environment, not a `git config`: every git the session
  * starts inherits it, and it outranks every config level. Both pairs, because
@@ -215,6 +217,7 @@ function sessionEnv(options: ClaudeCodeDriverOptions): Record<string, string> {
   return {
     DISABLE_AUTOUPDATER: "1",
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+    CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: "1",
     ...(options.maxSubagentDepth === undefined
       ? {}
       : {

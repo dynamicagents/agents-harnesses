@@ -65,6 +65,10 @@ its next run, whose first model call pays for a prompt no cache holds. An effort
 the model's own scale, so the same level can think for longer, or cost more, after a
 move.
 
+**A refused model fails the run**, named by its family or by its id. Left to itself,
+Claude Code answers a refused family on an older model of it; the driver turns that off
+(`CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK`).
+
 ## The `think` harness
 
 A step agent's `harness()` returns `thinkHarness`, over a session class the Worker

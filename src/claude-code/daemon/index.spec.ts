@@ -81,6 +81,7 @@ describe("the launch", () => {
     }).command({ home: HOME, prelude: prelude() });
     expect(env).toMatchObject({
       DISABLE_AUTOUPDATER: "1",
+      CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: "1",
       EXTRA: "1",
       GIT_AUTHOR_NAME: "Ada",
       GIT_COMMITTER_EMAIL: "ada@example.com"
