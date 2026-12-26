@@ -214,6 +214,10 @@ to what a sandbox image must run, and a secret, binding or env var a harness rea
 core minor this package runs on unchanged is admitted by raising the core range's
 ceiling past it and keeping its floor, in a patch.
 
+**A model family's move is a patch.** A deployment that names a family has asked for
+its newest model, and a minor would reach nobody until they edited a range. The
+release's notes name the move.
+
 ---
 
 ## Working here
@@ -274,9 +278,10 @@ Offline, one session runs: a plain run; an input steered in while a tool runs; o
 sent while the answer streams; an abort with an input queued behind it; a new
 Definition version, which respawns the CLI on the same conversation; and `/compact`.
 The session then opens again on an empty disk from what the adapter kept, as in a new
-container, and resumes; and a session whose conversation is gone must make no model
-call. `--live` runs the plain run, the new version, the new container and the missing
-conversation, since the rest is scripted by the fake. Its client's own startup
+container, and resumes on another family; each family in `CLAUDE_FAMILIES` runs once in
+a session of its own; and a session whose conversation is gone must make no model
+call. `--live` runs the plain run, the new version, the new container, the families and
+the missing conversation, since the rest is scripted by the fake. Its client's own startup
 requests are expected; `/v1/messages` is what the missing conversation must not reach.
 
 **It fails when:**
@@ -297,7 +302,9 @@ requests are expected; `/v1/messages` is what the missing conversation must not 
   conversation and send the new soul;
 - `/compact` does not run on the same process with the instructions the `PreCompact`
   hook prints;
-- a new container does not restore the conversation and resume it;
+- a new container does not restore the conversation and resume it, or resumes it on the
+  model it was saved with rather than the one its deployment names;
+- a family is not resolved to one model of its own;
 - a resume of a conversation that is gone does not end the run saying why, or spends a
   model call doing it;
 - a model call does not reach the gateway at Anthropic's path;
@@ -306,8 +313,8 @@ requests are expected; `/v1/messages` is what the missing conversation must not 
 
 **What changed is reported, not failed.** The run is compared with the verified
 version's capture: each endpoint's header values, with `anthropic-beta` split into its
-flags, endpoints added or gone, and each kind of line's fields. The report also lists
-what the fake answered with a 404, what the egress did not forward, and any host
+flags, endpoints added or gone, each kind of line's fields, and the model each family
+resolves to. The report also lists what the fake answered with a 404, what the egress did not forward, and any host
 outside Anthropic the proxy refused.
 That is what a reviewer reads before taking the bump, so it goes in the PR.
 
@@ -376,9 +383,9 @@ whose note syncs; an agent the model starts and leaves working, and one it start
 before an abort; a new Definition version; and `/compact`. The session then moves to a
 new container twice, the second time with nothing new for Codex's memory, and a session
 whose conversation is gone starts anew.
-`--live` runs the plain run, the new version, the new container and the missing
-conversation, on the model `CODEX_MODEL` names, as a deployment names one: Codex's own
-default can be a model the gateway does not serve.
+Each family in `CODEX_MODELS` then runs once in a session of its own. `--live` runs the
+plain run, the new version, the new container, the missing conversation and the
+families, so it is what shows that AI Gateway serves each of them.
 
 **It fails when:**
 
@@ -396,7 +403,10 @@ default can be a model the gateway does not serve.
 - a new Definition version does not respawn Codex on the same conversation and compact
   it so the new soul is sent, or a compaction does not carry Codex's prompt and the
   deployment's instructions;
-- a new container does not resume the conversation, Codex does not consolidate memory it
+- a new container does not resume the conversation, or resumes it on the model or effort
+  it was saved with rather than those its deployment names;
+- a family's model is not one Codex lists, or not the one it asks for;
+- Codex does not consolidate memory it
   has not seen, or it consolidates memory it has;
 - a conversation Codex cannot resume is not started anew with a note;
 - a request is forwarded anywhere but the gateway's `v1/responses`, carries an
@@ -405,9 +415,10 @@ default can be a model the gateway does not serve.
 - Codex reports a configuration key the driver writes as unknown.
 
 **What changed is reported, not failed**, as for Claude Code: each endpoint's headers,
-each kind of line's fields and each item type, and the tools the model is offered,
-against the verified version's capture. The report also lists what the egress did not
-forward. It goes in the PR.
+each kind of line's fields and each item type, the tools the model is offered and each
+family's model, against the verified version's capture. The report also lists what the
+egress did not forward, what each family is offered, and a family Codex lists a newer
+model of than `CODEX_MODELS` names. It goes in the PR.
 
 **The capture** is `test/fixtures/codex-probe-capture.json`, written with
 `verified.ts` by `--record` and read by `src/codex/daemon/index.spec.ts`. The probe
@@ -433,3 +444,26 @@ it and hand over, because polling for another waits on something that will not
 come. Never request one either, since every review is billed. The workspace's
 AGENTS.md, under "Pull requests", has how to tell a review has landed and how to
 answer it.
+
+## Moving a model family
+
+A deployment names a family, `opus` or `sol`, and this package decides which model that
+is today. The workspace's `dependency-round` skill looks for a newer one every round,
+and names the pages it reads.
+
+**Claude's families move with the Claude Code pin.** The CLI resolves them, so there is
+no table to edit here: "Updating Claude Code" is the whole of it, and its report names
+what each family became.
+
+**OpenAI's are `CODEX_MODELS`** (`src/codex/models.ts`), one mapping for `/codex` and
+`/think`, because a family that meant two models would be two intentions under one name.
+An entry moves when both hold:
+
+- **AI Gateway serves the new model.** ChatGPT can have one first, and the family waits:
+  Unified Billing refuses a model the API does not serve (error 2049), and `/think` has
+  no other route. A deployment that wants it sooner names its full id.
+- **`npm run probe:codex -- <the verified version> --record` passes on it.** Codex has to
+  list the model and ask for it. `npm test` fails on an entry the capture did not run.
+
+`probe:codex -- --live` runs every family through AI Gateway, which is the only check
+here that it serves them. A round without the credentials says so in its PR.

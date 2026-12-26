@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { RunPrelude } from "../../sandbox/session/wire.js";
 import { MemoryFs } from "../../../test/sandbox/fake-cli.js";
 import { TEST_DEFINITION } from "../../../test/sandbox/definition.js";
+import { CLAUDE_FAMILIES, type ClaudeModel } from "../config.js";
 import { claudeCodeDriver } from "./index.js";
 
 /**
@@ -54,6 +55,13 @@ describe("the launch", () => {
       "--mcp-config",
       `${HOME}/.harness/mcp.json`
     ]);
+  });
+
+  it("takes a family or a full id, and a misspelt one is a type error", () => {
+    const named: ClaudeModel[] = [...CLAUDE_FAMILIES, "claude-opus-5-5"];
+    // @ts-expect-error the CLI would refuse it, but only once a session starts
+    named.push("opuss");
+    expect(named).toHaveLength(CLAUDE_FAMILIES.length + 2);
   });
 
   it("resumes nothing it was not given, and appends no empty soul", () => {

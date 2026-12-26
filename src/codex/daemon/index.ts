@@ -8,7 +8,7 @@
  * (`scripts/probe-codex.mjs`), and the probe re-checks every one at a new
  * version: a `turn/start` sent while a turn runs is folded into it; the soul of
  * a resumed thread changes only when a new process resumes it and then
- * compacts; a compaction sent while a turn runs ends that turn; an interrupt
+ * compacts; its model changes only when the resume names one; a compaction sent while a turn runs ends that turn; an interrupt
  * of the root turn does not reach a helper agent's.
  */
 import type { HarnessAsk, HarnessQuestion } from "@dynamicagents/agents-core";
@@ -33,6 +33,7 @@ import {
   type Card,
   type Item
 } from "../cards.js";
+import { codexModel, type CodexModel } from "../models.js";
 import { OPENAI_PLACEHOLDER_HOST } from "../placeholder.js";
 import { VERIFIED_CODEX_VERSION } from "../verified.js";
 
@@ -40,12 +41,12 @@ export interface CodexDriverOptions {
   /** Reported in the daemon's `hello`, and what the sandbox's config names as its adapter. */
   id?: string;
   /**
-   * A model the {@link provider} serves. Unset, Codex asks for its own
-   * default, which can be newer than what the API serves: on the default
-   * provider, through AI Gateway, Unified Billing refuses such a model
-   * (error 2049).
+   * A family, for its newest model (`../models.ts`), or a full id the
+   * {@link provider} serves. Unset, Codex asks for its own default, which can
+   * be newer than what the API serves: on the default provider, through AI
+   * Gateway, Unified Billing refuses such a model (error 2049).
    */
-  model?: string;
+  model?: CodexModel;
   /** `model_reasoning_effort`: one of the levels the model lists. Unset, the model's default. */
   effort?: string;
   /** Who the session's own commits are attributed to: every git it starts. */
@@ -187,7 +188,8 @@ export function codexDriver(options: CodexDriverOptions = {}): SessionDriver {
       argv: ["codex", "app-server"],
       env: sessionEnv(options, home)
     }),
-    connect: (process, start) => new CodexConnection(process, start)
+    connect: (process, start) =>
+      new CodexConnection(process, start, options.model)
   };
 }
 
@@ -266,7 +268,7 @@ async function render(
   const provider = options.provider ?? API_PROVIDER;
   const lines = [
     `model_provider = ${toml(provider.id)}`,
-    ...(options.model ? [`model = ${toml(options.model)}`] : []),
+    ...(options.model ? [`model = ${toml(codexModel(options.model))}`] : []),
     ...(options.effort
       ? [`model_reasoning_effort = ${toml(options.effort)}`]
       : []),
@@ -377,6 +379,7 @@ class CodexConnection implements DriverConnection {
   readonly #process: SessionProcess;
   readonly #write: (line: string) => void;
   readonly #start: ConnectionStart;
+  readonly #model: string | undefined;
   #next = 1;
   readonly #pending = new Map<number, Answer>();
   #thread: string | undefined;
@@ -418,10 +421,15 @@ class CodexConnection implements DriverConnection {
   /** Said with the next line read. */
   readonly #notices: DriverSignal[] = [];
 
-  constructor(process: SessionProcess, start: ConnectionStart) {
+  constructor(
+    process: SessionProcess,
+    start: ConnectionStart,
+    model: CodexModel | undefined
+  ) {
     this.#process = process;
     this.#write = (line) => process.write(line);
     this.#start = start;
+    this.#model = model && codexModel(model);
     for (const why of servers(start.prelude).skipped)
       this.#notices.push({ kind: "log", level: "warn", message: why });
     this.#request(
@@ -690,7 +698,11 @@ class CodexConnection implements DriverConnection {
     return [...signals, ...this.#flush()];
   }
 
-  /** Resume the conversation, or start one. */
+  /**
+   * Resume the conversation, or start one. The resume names the model, because
+   * a thread keeps the model and effort it was saved with over `config.toml`'s
+   * unless the request names one. Named, both are the deployment's.
+   */
   #open(): DriverSignal[] {
     const resume = this.#start.resume;
     if (!resume) return this.#startThread([]);
@@ -699,6 +711,7 @@ class CodexConnection implements DriverConnection {
       {
         threadId: resume,
         excludeTurns: true,
+        ...(this.#model ? { model: this.#model } : {}),
         ...this.#soul()
       },
       (result, error) => {

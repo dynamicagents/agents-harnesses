@@ -45,6 +45,26 @@ each reaches its model through it and AI Gateway. `think`'s model takes it as
 `AiEnv`, from `/think/model`, and a CLI's sandbox forwards the CLI's model calls
 over it.
 
+## Naming a model
+
+Name a family once, and an update of this package moves it to that family's newest
+model:
+
+| harness       | families                                         | what decides the model                 |
+| ------------- | ------------------------------------------------ | -------------------------------------- |
+| `claude-code` | `opus`, `sonnet`, `haiku`, `fable`               | the Claude Code version the image pins |
+| `codex`       | `astra`, `sol`, `terra`, `luna`                  | `CODEX_MODELS`, from `/codex`          |
+| `think`       | `openai/` and one of Codex's, as in `openai/sol` | the same `CODEX_MODELS`                |
+
+An OpenAI family moves only to a model AI Gateway serves. Any other provider's model on
+`think` is its full slug.
+
+**To stay on one model, name its full id**, such as `claude-opus-5-5` or `gpt-6.1-sol`:
+an id is sent as it is. A family moves for the conversations already open too, each on
+its next run, whose first model call pays for a prompt no cache holds. An effort level is
+the model's own scale, so the same level can think for longer, or cost more, after a
+move.
+
 ## The `think` harness
 
 A step agent's `harness()` returns `thinkHarness`, over a session class the Worker

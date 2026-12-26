@@ -6,6 +6,7 @@ import {
   type ClaudeCodeEvent
 } from "./events.js";
 import capture from "../../test/fixtures/claude-code-probe-capture.json";
+import { CLAUDE_FAMILIES } from "./config.js";
 import { VERIFIED_CLAUDE_CODE_VERSION } from "./verified.js";
 
 /**
@@ -964,6 +965,13 @@ describe("the verified version's recorded runs", () => {
   /** The two are written together; a partial record or a merge can part them. */
   it("are the verified version's", () => {
     expect(capture.version).toBe(VERIFIED_CLAUDE_CODE_VERSION);
+  });
+
+  it("resolves every family to a model of its own", () => {
+    for (const family of CLAUDE_FAMILIES)
+      expect(capture.families[family]).toMatch(
+        new RegExp(`^claude-${family}-\\d`)
+      );
   });
 
   it.each(runs)("reads every line of the %s run", (_, lines) => {

@@ -1,6 +1,6 @@
 {
   "name": "@dynamicagents/agents-harnesses",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "The harnesses a Dynamic Agent runs on. An agent runs exactly one.",
   "keywords": [
     "ai-agents",

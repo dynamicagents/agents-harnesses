@@ -56,6 +56,8 @@ export default {
         "./sandbox",
         "./sandbox/daemon"
       ],
+      // OpenAI's model families, one mapping for both: its leaf module, no more.
+      "./think/model": ["./codex"],
       // A session sandbox: its object, its harness and its egress rule.
       "./codex": ["./sandbox"],
       // The Codex app-server as a sandbox daemon's driver, with this harness's cards.

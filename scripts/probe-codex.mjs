@@ -18,8 +18,7 @@
  * platform's interception: the model's through the real `sandboxEgress` and
  * `codexEgress` to an `AI` binding, which is a fake Responses API, or with
  * `--live` AI Gateway's REST endpoint for the gateway `AI_GATEWAY` (default
- * `default`) on `CLOUDFLARE_ACCOUNT_ID`, authorized by `AI_GATEWAY_TOKEN`, on
- * the model `CODEX_MODEL`; and
+ * `default`) on `CLOUDFLARE_ACCOUNT_ID`, authorized by `AI_GATEWAY_TOKEN`; and
  * the session's own tools to a minimal MCP server.
  *
  * Offline, one session runs: a plain run; an input steered in while a tool
@@ -31,10 +30,11 @@
  * so the new soul applies; `/compact`; and `/compact` sent while a tool runs,
  * which Codex would compact at once, interrupting the turn, were it not held
  * until the turn ends. Then the session opens again on an empty disk from what
- * the adapter kept, as in a new container, and resumes; and a session whose
- * conversation is gone starts a new one, saying so. `--live` runs the plain
- * run, the new version, the new container and the missing conversation: the
- * rest is scripted by the fake.
+ * the adapter kept, as in a new container, and resumes on another model; a
+ * session whose conversation is gone starts a new one, saying so; and each
+ * family in `src/codex/models.ts` runs once. `--live` runs the plain run, the
+ * new version, the new container, the missing conversation and the families:
+ * the rest is scripted by the fake.
  *
  * A failed check exits 1. What differs from the recorded capture is reported
  * and is not a failure: it is what a reviewer reads before taking the bump.
@@ -178,22 +178,23 @@ if (record && live) {
     "--record takes an offline run: a live run's traffic depends on the account."
   );
 }
+/**
+ * The family the session runs on, and the one the next release's deployment
+ * names, on which a new container resumes the conversation.
+ */
+const MODEL = "sol";
+const NEXT_MODEL = "luna";
 /** What `--live` reaches AI Gateway with. Read once, and never printed. */
 const gatewayLive = live
   ? {
       account: process.env.CLOUDFLARE_ACCOUNT_ID,
       gateway: process.env.AI_GATEWAY ?? "default",
-      token: process.env.AI_GATEWAY_TOKEN,
-      model: process.env.CODEX_MODEL
+      token: process.env.AI_GATEWAY_TOKEN
     }
   : undefined;
-if (
-  gatewayLive &&
-  (!gatewayLive.account || !gatewayLive.token || !gatewayLive.model)
-)
+if (gatewayLive && (!gatewayLive.account || !gatewayLive.token))
   fail(
-    "--live needs CLOUDFLARE_ACCOUNT_ID, AI_GATEWAY_TOKEN and CODEX_MODEL in the " +
-      "environment: a model the gateway serves, as a deployment names one."
+    "--live needs CLOUDFLARE_ACCOUNT_ID and AI_GATEWAY_TOKEN in the environment."
   );
 /** The sandbox the probe's routes name, which the gateway's metadata carries. */
 const SANDBOX_NAME = "PROBE_SANDBOX/probe";
@@ -211,7 +212,6 @@ for (const name of [
   "CLOUDFLARE_ACCOUNT_ID",
   "AI_GATEWAY",
   "AI_GATEWAY_TOKEN",
-  "CODEX_MODEL",
   "CODEX_HOME",
   "CODEX_API_KEY",
   "OPENAI_API_KEY",
@@ -262,6 +262,7 @@ const { codexDriver, CODEX_COMPACT_PROMPT } = await dist(
 const { codexEgress } = await dist("codex/egress.js");
 const { OPENAI_PLACEHOLDER_HOST } = await dist("codex/placeholder.js");
 const { itemCompletedCard, itemStartedCard } = await dist("codex/cards.js");
+const { CODEX_MODELS } = await dist("codex/models.js");
 const { VERIFIED_CODEX_VERSION } = await dist("codex/verified.js");
 
 // --- which version ------------------------------------------------------------
@@ -402,26 +403,30 @@ try {
   const proxy = await listen(egress);
   const proxyUrl = `http://127.0.0.1:${proxy.address().port}`;
 
-  const adapter = sessionAdapter({
-    driver: codexDriver({
-      id: "probe",
-      ...(gatewayLive ? { model: gatewayLive.model } : {}),
-      env: {
-        HTTP_PROXY: proxyUrl,
-        http_proxy: proxyUrl,
-        // HTTPS too, though nothing should use it: a client that does reaches
-        // the proxy's `CONNECT` refusal and the report, not the network.
-        HTTPS_PROXY: proxyUrl,
-        https_proxy: proxyUrl,
-        TMPDIR: scratch
-      }
-    }),
-    spawn: tee(nodeSessionSpawn({ prefix: [], cwd: work })),
-    fs: nodeSessionFs,
-    fetch: sessionHost,
-    homes,
-    syncIntervalMs: 1_000
-  });
+  /** The daemon of a deployment that names `model` and `effort`. */
+  const adapterOn = (model, effort) =>
+    sessionAdapter({
+      driver: codexDriver({
+        id: "probe",
+        model,
+        effort,
+        env: {
+          HTTP_PROXY: proxyUrl,
+          http_proxy: proxyUrl,
+          // HTTPS too, though nothing should use it: a client that does reaches
+          // the proxy's `CONNECT` refusal and the report, not the network.
+          HTTPS_PROXY: proxyUrl,
+          https_proxy: proxyUrl,
+          TMPDIR: scratch
+        }
+      }),
+      spawn: tee(nodeSessionSpawn({ prefix: [], cwd: work })),
+      fs: nodeSessionFs,
+      fetch: sessionHost,
+      homes,
+      syncIntervalMs: 1_000
+    });
+  const adapter = adapterOn(MODEL, "low");
 
   const kept = [];
   const session = await open(adapter, "probe-session", [], kept);
@@ -767,9 +772,11 @@ try {
   // A new container: a disk with nothing on it, and what the adapter kept.
   await session.close();
   const firstContainer = requests.filter((r) => isConsolidation(r)).length;
+  // Of a release whose deployment names another model, or whose family moved.
+  const released = adapterOn(NEXT_MODEL, "high");
   const moved = () => {
     rmSync(homes, { recursive: true, force: true });
-    return open(adapter, "probe-session", [...kept], kept);
+    return open(released, "probe-session", [...kept], kept);
   };
   const restored = await moved();
   runs.restored = await run(restored, "restored", SAY.plain);
@@ -779,6 +786,14 @@ try {
     rootThread === conversation &&
       !notes(runs.restored).some((note) => /resume/i.test(note.text)),
     `${conversation} → ${rootThread}`
+  );
+  check(
+    "a resumed conversation runs on the model and effort its deployment names now, not those it was saved with",
+    modelsOf(runs.plain).join() === CODEX_MODELS[MODEL] &&
+      effortsOf(runs.plain).join() === "low" &&
+      modelsOf(runs.restored).join() === CODEX_MODELS[NEXT_MODEL] &&
+      effortsOf(runs.restored).join() === "high",
+    `${modelsOf(runs.plain)} ${effortsOf(runs.plain)} → ${modelsOf(runs.restored)} ${effortsOf(runs.restored)}`
   );
   if (!live) {
     // Codex's memory work starts with the process and runs beside the run,
@@ -811,6 +826,22 @@ try {
   );
   runs.unresumable = await run(missing, "unresumable", SAY.plain);
   await missing.close();
+
+  const listed = listedModels(bin);
+  const families = {};
+  for (const [family, id] of Object.entries(CODEX_MODELS)) {
+    const own = await open(adapterOn(family), `probe-${family}`, [], []);
+    const turn = await run(own, family, SAY.plain);
+    await own.close();
+    checkRun(`${family} run`, turn);
+    check(
+      `${family} is a model Codex lists, and the one it asks for`,
+      listed.includes(id) && modelsOf(turn).join() === id,
+      `${id}; asked for: ${modelsOf(turn).join(", ") || "nothing"}`
+    );
+    const call = modelCalls(turn)[0];
+    families[family] = { model: id, ...(call ? surfaceOf(call) : {}) };
+  }
   proxy.close();
   checkRun("run whose conversation is gone", runs.unresumable);
   check(
@@ -867,6 +898,7 @@ try {
     // What the fake answered, so a spec reading the runs knows what to expect.
     fake: { reply: REPLY, answers: ANSWERS },
     surface,
+    families,
     requests: requests.map(({ method, path, headers }) => ({
       method,
       path,
@@ -877,7 +909,7 @@ try {
     )
   };
 
-  report(capture);
+  report(capture, listed);
 
   const failed = checks.filter((c) => !c.ok);
   if (failed.length > 0) {
@@ -1232,6 +1264,16 @@ function isMain(request) {
 
 function modelCalls(turn) {
   return requestsOf(turn).filter((r) => isMain(r));
+}
+
+/** The models a run's conversation asked for, each once. */
+function modelsOf(turn) {
+  return [...new Set(modelCalls(turn).map((r) => r.body?.model))];
+}
+
+/** The efforts it asked for, each once. */
+function effortsOf(turn) {
+  return [...new Set(modelCalls(turn).map((r) => r.body?.reasoning?.effort))];
 }
 
 function carries(request, text) {
@@ -1771,7 +1813,40 @@ function uncarded(capture) {
   return [...types];
 }
 
-function report(capture) {
+/**
+ * The model ids this Codex lists in its picker, from the catalogue it ships:
+ * no sign-in and no network. An empty home, so the machine's own is not read.
+ */
+function listedModels(bin) {
+  const home = path.join(tmp, "catalog");
+  mkdirSync(home);
+  const out = execFileSync(bin, ["debug", "models", "--bundled"], {
+    encoding: "utf8",
+    env: { ...TOOL_ENV, CODEX_HOME: home },
+    maxBuffer: 64 * 1024 * 1024
+  });
+  return JSON.parse(out)
+    .models.filter((model) => model.visibility === "list")
+    .map((model) => model.slug);
+}
+
+/** Families Codex lists a newer model of than `CODEX_MODELS` names. */
+function behind(listed) {
+  const versionOf = (id) => /^gpt-([\d.]+)-/.exec(id)?.[1] ?? "0";
+  return Object.entries(CODEX_MODELS).flatMap(([family, id]) =>
+    listed
+      .filter(
+        (other) =>
+          other.endsWith(`-${family}`) &&
+          versionOf(other).localeCompare(versionOf(id), "en", {
+            numeric: true
+          }) > 0
+      )
+      .map((other) => `${family} is ${id}, and Codex lists ${other}`)
+  );
+}
+
+function report(capture, listed) {
   console.log("\nChecks:");
   for (const c of checks) {
     console.log(
@@ -1795,6 +1870,19 @@ function report(capture) {
     `\nThe session's tools were asked: ${[...new Set(toolCalls)].join(", ") || "nothing"}`
   );
   console.log(`The model is offered: ${JSON.stringify(capture.surface)}`);
+  for (const [family, { model, ...offered }] of Object.entries(
+    capture.families
+  )) {
+    const same = JSON.stringify(offered) === JSON.stringify(capture.surface);
+    console.log(
+      `  ${family} (${model}): ${same ? "the same" : JSON.stringify(offered)}`
+    );
+  }
+  const newer = behind(listed);
+  if (newer.length > 0)
+    console.log(
+      `Newer in Codex than in src/codex/models.ts: ${newer.join("; ")}`
+    );
   const missing = uncarded(capture);
   if (missing.length > 0)
     console.log(`Items that make no card: ${missing.join(", ")}`);
@@ -1845,6 +1933,10 @@ function report(capture) {
     const b = new Set(now.surface?.[part] ?? []);
     for (const name of b) if (!a.has(name)) changes.push(`+ ${part} ${name}`);
     for (const name of a) if (!b.has(name)) changes.push(`- ${part} ${name}`);
+  }
+  for (const [family, { model }] of Object.entries(capture.families)) {
+    const old = before.families?.[family]?.model;
+    if (old !== model) changes.push(`${family}: ${old ?? "none"} → ${model}`);
   }
 
   console.log(`\nAgainst the capture of ${before.version}:`);
