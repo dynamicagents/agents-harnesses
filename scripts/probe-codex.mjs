@@ -826,7 +826,18 @@ try {
   );
   runs.unresumable = await run(missing, "unresumable", SAY.plain);
   await missing.close();
+  checkRun("run whose conversation is gone", runs.unresumable);
+  check(
+    "a conversation Codex cannot resume is started anew, saying so",
+    rootThread !== UNKNOWN_THREAD &&
+      notes(runs.unresumable).some((note) =>
+        /Could not resume/.test(note.text)
+      ),
+    describeRun(runs.unresumable)
+  );
 
+  // Last, because each opens a conversation of its own, and every check above
+  // reads the thread the newest one started.
   const listed = listedModels(bin);
   const families = {};
   for (const [family, id] of Object.entries(CODEX_MODELS)) {
@@ -843,15 +854,6 @@ try {
     families[family] = { model: id, ...(call ? surfaceOf(call) : {}) };
   }
   proxy.close();
-  checkRun("run whose conversation is gone", runs.unresumable);
-  check(
-    "a conversation Codex cannot resume is started anew, saying so",
-    rootThread !== UNKNOWN_THREAD &&
-      notes(runs.unresumable).some((note) =>
-        /Could not resume/.test(note.text)
-      ),
-    describeRun(runs.unresumable)
-  );
 
   // Every intercepted request, not the ones that got through: a request the
   // egress refused never reaches upstream, and would otherwise go unseen.
@@ -1331,6 +1333,7 @@ function checkRun(label, turn) {
   check(
     `${label}: answered`,
     turn.outcome?.status === "done" &&
+      rootTurns(turn).length > 0 &&
       rootTurns(turn).every((t) => t.status === "completed"),
     describeRun(turn)
   );

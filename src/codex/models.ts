@@ -17,11 +17,11 @@ export const CODEX_MODELS = {
 export type CodexFamily = keyof typeof CODEX_MODELS;
 
 /**
- * A family, or a full model id to stay on that model. An id always has a dash,
- * which is what makes a misspelt family a type error rather than a refusal on
- * the first turn.
+ * A family, or a full model id to stay on that model. An id has a dash or is
+ * one of the `o3` kind, which is what makes a misspelt family a type error
+ * rather than a refusal on the first turn.
  */
-export type CodexModel = CodexFamily | `${string}-${string}`;
+export type CodexModel = CodexFamily | `${string}-${string}` | `o${number}`;
 
 /** The id OpenAI knows `name` by: a family's newest model, or `name` itself. */
 export function codexModel(name: string): string {

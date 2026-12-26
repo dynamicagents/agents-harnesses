@@ -22,9 +22,9 @@ describe("a model family", () => {
   });
 
   it("is spelt right or is a type error", () => {
-    const named: CodexModel[] = ["sol", "gpt-6.1-sol"];
+    const named: CodexModel[] = ["sol", "gpt-6.1-sol", "o3"];
     // @ts-expect-error a misspelt family has no dash, so it is no id either
     named.push("sool");
-    expect(named).toHaveLength(3);
+    expect(named).toHaveLength(4);
   });
 });
