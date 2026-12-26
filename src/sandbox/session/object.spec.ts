@@ -510,6 +510,107 @@ describe.each([CLAUDE, CODEX])("$label", (h) => {
     });
   });
 
+  describe("a low disk", () => {
+    const LOW = {
+      free: 5.2e9,
+      total: 16e9,
+      entries: [
+        { path: "/workspace/small", bytes: 0.4e9 },
+        { path: "/workspace/big", bytes: 3.1e9 },
+        // The CLI's own, its conversation in it: never offered for deletion.
+        { path: "~/.codex", bytes: 2e9 },
+        { path: "~/.claude", bytes: 2e9 },
+        { path: "~/.npm", bytes: 1.2e9 }
+      ]
+    };
+    /** The one line the last turn took. */
+    const lastInput = async (session: Session) =>
+      (await cli(session)).turns.at(-1)!.lines.join("\n");
+
+    it("is told to the run that starts on it, largest first, and to every one until there is room", async () => {
+      const session = await freshSession("disk-low", h.cli);
+      await session.stub.setDisk(LOW);
+      await session.submit("first", "op-1");
+      const events = await ended(session);
+      const input = await lastInput(session);
+      expect(input).toMatch(/^first\n\n<workspace_disk>\n/);
+      expect(input).toContain("68% full: 5.2 GB free of 16.0 GB");
+      const { home } = (await cli(session)).spawns[0]!;
+      const own = h.cli === "codex" ? ".codex" : ".claude";
+      const other = h.cli === "codex" ? ".claude" : ".codex";
+      expect(input).toContain(
+        [
+          "Largest:",
+          "- /workspace/big: 3.1 GB",
+          `- ${home}/${other}: 2.0 GB`,
+          `- ${home}/.npm: 1.2 GB`,
+          "- /workspace/small: 0.4 GB",
+          "</workspace_disk>"
+        ].join("\n")
+      );
+      expect(input).not.toContain(`${home}/${own}`);
+      expect(notes(events)).toContain(
+        "the session's disk is 68% full: 5.2 GB free of 16.0 GB"
+      );
+
+      await session.submit("second", "op-2");
+      await ended(session, 2);
+      expect(await lastInput(session)).toMatch(/^second\n\n<workspace_disk>/);
+
+      await session.stub.setDisk({ ...LOW, free: 5.3e9 });
+      await session.submit("third", "op-3");
+      await ended(session, 3);
+      expect(await lastInput(session)).toBe("third");
+    });
+
+    it("is not walked while there is room, and read once a run", async () => {
+      const session = await freshSession("disk-room", h.cli);
+      await session.submit("tool t1", "op-1");
+      await held(session, "t1");
+      await session.stub.setDisk(LOW);
+      await session.submit("and this", "op-2");
+      await eventually(
+        () => session.events(),
+        (events) => events.some((e) => e.type === "fold")
+      );
+      await session.stub.free("t1");
+      await ended(session);
+      expect(await lastInput(session)).toBe("tool t1\nand this");
+      expect(await session.stub.diskCalls()).toEqual(["space"]);
+    });
+
+    it("is not told to a command, nor to a compaction", async () => {
+      const session = await freshSession("disk-command", h.cli);
+      await session.submit("first", "op-1");
+      await ended(session);
+      await session.stub.setDisk(LOW);
+      await session.submit("/compact", "op-2");
+      await ended(session, 2);
+      expect(await session.stub.compact()).toEqual({ compacted: true });
+      const record = await eventually(
+        () => cli(session),
+        (record) => record.compactions.length > 1
+      );
+      expect(record.compactions).toEqual([h.compaction, h.compaction]);
+      expect(await session.stub.diskCalls()).toEqual(["space"]);
+    });
+
+    it("costs a run nothing when it cannot be read, and is told without the largest when they cannot", async () => {
+      const session = await freshSession("disk-broken", h.cli);
+      await session.stub.setDisk({ ...LOW, broken: "space" });
+      await session.submit("first", "op-1");
+      expect(outcomes(await ended(session))).toEqual([
+        { status: "done", text: "answer: first" }
+      ]);
+      await session.stub.setDisk({ ...LOW, broken: "largest" });
+      await session.submit("second", "op-2");
+      await ended(session, 2);
+      const input = await lastInput(session);
+      expect(input).toContain("68% full");
+      expect(input).not.toContain("Largest");
+    });
+  });
+
   describe("a new container", () => {
     it("restores the conversation the sandbox kept, and resumes it", async () => {
       const session = await freshSession("restart", h.cli);

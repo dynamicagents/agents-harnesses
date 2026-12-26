@@ -44,7 +44,14 @@ import {
 import { TEST_DEFINITION } from "./definition.js";
 import { fakeClaudeSpawn } from "./fake-claude.js";
 import { fakeCodexSpawn } from "./fake-codex.js";
-import { emptyRecord, Holds, MemoryFs, type CliRecord } from "./fake-cli.js";
+import {
+  emptyRecord,
+  FakeDisk,
+  Holds,
+  MemoryFs,
+  type CliRecord,
+  type DiskState
+} from "./fake-cli.js";
 
 /**
  * The sandboxes of the Worker under test (`test/worker.ts`). They are here
@@ -352,6 +359,7 @@ const clis = new Map<
     record: CliRecord;
     holds: Holds;
     fs: MemoryFs | undefined;
+    disk: FakeDisk;
     kept: unknown[];
     /** Written to the disk as the next prelude is fetched, or `null` to delete. */
     duringPrelude: Record<string, string | null>;
@@ -365,6 +373,7 @@ function cliOf(id: DurableObjectId) {
       record: emptyRecord(),
       holds: new Holds(),
       fs: undefined,
+      disk: new FakeDisk(),
       kept: [],
       duringPrelude: {}
     };
@@ -454,6 +463,7 @@ abstract class TestSessionBase extends HarnessSessionObject {
           return binding.fetch(input, init);
         },
         homes: TEST_HOMES,
+        disk: cli.disk,
         abortGraceMs: 2_000
       });
       return withControlSession({
@@ -539,6 +549,16 @@ abstract class TestSessionBase extends HarnessSessionObject {
   /** Write a file on the current container's disk, as a CLI's own work between runs does. */
   async diskWrite(path: string, text: string): Promise<void> {
     await cliOf(this.ctx.id).fs?.write(path, text);
+  }
+
+  /** How full the disk is from now on. */
+  setDisk(state: DiskState): void {
+    cliOf(this.ctx.id).disk.state = state;
+  }
+
+  /** What the adapter asked of the disk, in order. */
+  diskCalls(): string[] {
+    return [...cliOf(this.ctx.id).disk.calls];
   }
 
   /** Every file on the current container's disk under `dir`. */

@@ -2,7 +2,7 @@
  * The session adapter's seams in Node: the process, the disk, and the
  * skeleton a home starts from. Only an image's daemon loads this.
  */
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { constants } from "node:fs";
 import {
   copyFile,
@@ -12,16 +12,20 @@ import {
   readlink,
   rm,
   stat,
+  statfs,
   symlink
 } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
+import type { DiskEntry, SessionDisk } from "./disk.js";
 import type { SessionFs, SessionSpawn } from "./session-adapter.js";
 
 /** How much of stderr is kept, for a process that leaves mid-run. */
 const STDERR_KEPT = 4_096;
 /** How long a process asked to leave has before it is killed. */
 const LEAVE_MS = 5_000;
+/** How long `du` may walk the disk, which a run waits for before it starts. */
+const DU_MS = 10_000;
 
 export const nodeSessionFs: SessionFs = {
   async files(dir) {
@@ -75,6 +79,49 @@ export const nodeSessionFs: SessionFs = {
     await rm(path, { recursive: true, force: true });
   }
 };
+
+/** The disk `dirs` are on, and what fills it: they, and the home asked about. */
+export function nodeSessionDisk(
+  dirs: readonly [string, ...string[]]
+): SessionDisk {
+  return {
+    async space() {
+      const { bavail, blocks, bsize } = await statfs(dirs[0]);
+      return { free: bavail * bsize, total: blocks * bsize };
+    },
+    async largest(home) {
+      const roots = [...dirs, home];
+      const entries: DiskEntry[] = [];
+      for (const line of (await du(roots)).split("\n")) {
+        const [, kib, path] = /^(\d+)\t(.+)$/.exec(line) ?? [];
+        if (kib === undefined || path === undefined || roots.includes(path))
+          continue;
+        entries.push({ path, bytes: Number(kib) * 1024 });
+      }
+      return entries;
+    }
+  };
+}
+
+/**
+ * Each entry directly under `roots`, in KiB with all it holds, leaving out the
+ * small ones. `du` exits 1 over a directory it may not read or that went while
+ * it walked, having printed the rest, which is what counts here.
+ */
+function du(roots: readonly string[]): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile(
+      "/usr/bin/du",
+      ["-xak", "--max-depth=1", "--threshold=100MB", "--", ...roots],
+      { timeout: DU_MS, killSignal: "SIGKILL" },
+      (err, stdout) => {
+        if (err?.killed) reject(new Error(`du ran past ${DU_MS} ms`));
+        else if (err && stdout === "") reject(err);
+        else resolve(stdout);
+      }
+    );
+  });
+}
 
 /**
  * Start each process as `prefix` followed by its argv, in `cwd`, with the
