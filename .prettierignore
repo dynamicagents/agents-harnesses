@@ -15,6 +15,4 @@ test/fixtures/codex-probe-capture.json
 
 # Agent config, written by tools or linked in. A checkout without symlinks
 # writes each link as a file holding its target, which --check would fail.
-# AGENTS.md, which CLAUDE.md points at, is still checked.
-CLAUDE.md
 .claude/
