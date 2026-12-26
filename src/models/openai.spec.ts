@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import capture from "../../test/fixtures/codex-probe-capture.json";
-import { CODEX_MODELS, codexModel, type CodexModel } from "./models.js";
+import { CODEX_MODELS, codexModel, type CodexModel } from "./openai.js";
 
 describe("a model family", () => {
   it.each(Object.entries(CODEX_MODELS))(

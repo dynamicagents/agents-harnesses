@@ -193,7 +193,7 @@ serveSandboxDaemon({
 ```
 
 **Name the model**, by its family for the newest AI Gateway serves (`CODEX_MODELS` in
-`./models.ts`) or by a full id. Unset, Codex asks for its own default, which can be a
+`../models/openai.ts`) or by a full id. Unset, Codex asks for its own default, which can be a
 model the API does not serve yet, and Unified Billing refuses one it does not serve
 (error 2049). `codexModel` gives a family's id to code that calls the API itself.
 

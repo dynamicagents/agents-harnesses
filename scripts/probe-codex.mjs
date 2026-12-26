@@ -32,7 +32,7 @@
  * until the turn ends. Then the session opens again on an empty disk from what
  * the adapter kept, as in a new container, and resumes on another model; a
  * session whose conversation is gone starts a new one, saying so; and each
- * family in `src/codex/models.ts` runs once. `--live` runs the plain run, the
+ * family in `src/models/openai.ts` runs once. `--live` runs the plain run, the
  * new version, the new container, the missing conversation and the families:
  * the rest is scripted by the fake.
  *
@@ -262,7 +262,7 @@ const { codexDriver, CODEX_COMPACT_PROMPT } = await dist(
 const { codexEgress } = await dist("codex/egress.js");
 const { OPENAI_PLACEHOLDER_HOST } = await dist("codex/placeholder.js");
 const { itemCompletedCard, itemStartedCard } = await dist("codex/cards.js");
-const { CODEX_MODELS } = await dist("codex/models.js");
+const { CODEX_MODELS } = await dist("models/openai.js");
 const { VERIFIED_CODEX_VERSION } = await dist("codex/verified.js");
 
 // --- which version ------------------------------------------------------------
@@ -1884,7 +1884,7 @@ function report(capture, listed) {
   const newer = behind(listed);
   if (newer.length > 0)
     console.log(
-      `Newer in Codex than in src/codex/models.ts: ${newer.join("; ")}`
+      `Newer in Codex than in src/models/openai.ts: ${newer.join("; ")}`
     );
   const missing = uncarded(capture);
   if (missing.length > 0)

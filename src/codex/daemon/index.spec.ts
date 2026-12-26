@@ -5,7 +5,7 @@ import type { RunPrelude } from "../../sandbox/session/wire.js";
 import { MemoryFs } from "../../../test/sandbox/fake-cli.js";
 import { TEST_DEFINITION } from "../../../test/sandbox/definition.js";
 import { itemCompletedCard } from "../cards.js";
-import { CODEX_MODELS, type CodexModel } from "../models.js";
+import { CODEX_MODELS, type CodexModel } from "../../models/openai.js";
 import { OPENAI_PLACEHOLDER_HOST } from "../placeholder.js";
 import { VERIFIED_CODEX_VERSION } from "../verified.js";
 import {

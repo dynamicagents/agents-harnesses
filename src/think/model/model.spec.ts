@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { generateText, streamText } from "ai";
-import { CODEX_MODELS } from "../../codex/models.js";
+import { CODEX_MODELS } from "../../models/openai.js";
 import { catalogModel } from "./catalog.js";
 import { GATEWAY_METADATA_MAX, gatewayLogFields } from "./gateway-log.js";
 import { workersAIModel } from "./workers-ai.js";

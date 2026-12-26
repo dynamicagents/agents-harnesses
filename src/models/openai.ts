@@ -4,7 +4,8 @@
  * An entry moves only when AI Gateway serves the new model and `probe:codex`
  * passes on it, so a family is the same model for `/codex` and for `/think`,
  * whoever pays for the call. AGENTS.md's "Moving a model family" is the
- * procedure. It imports nothing, because `/think/model` reads it too.
+ * procedure. It belongs to neither harness's directory, so that an agent on one
+ * bundles nothing of the other.
  */
 export const CODEX_MODELS = {
   astra: "gpt-6.3-astra",

@@ -33,7 +33,7 @@ import {
   type Card,
   type Item
 } from "../cards.js";
-import { codexModel, type CodexModel } from "../models.js";
+import { codexModel, type CodexModel } from "../../models/openai.js";
 import { OPENAI_PLACEHOLDER_HOST } from "../placeholder.js";
 import { VERIFIED_CODEX_VERSION } from "../verified.js";
 
@@ -41,7 +41,7 @@ export interface CodexDriverOptions {
   /** Reported in the daemon's `hello`, and what the sandbox's config names as its adapter. */
   id?: string;
   /**
-   * A family, for its newest model (`../models.ts`), or a full id the
+   * A family, for its newest model (`../../models/openai.ts`), or a full id the
    * {@link provider} serves. Unset, Codex asks for its own default, which can
    * be newer than what the API serves: on the default provider, through AI
    * Gateway, Unified Billing refuses such a model (error 2049).

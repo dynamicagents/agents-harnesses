@@ -457,7 +457,7 @@ no table to edit here: "Updating Claude Code" is the whole of it, and its report
 what each family became. AI Gateway has to serve those models before the pin moves,
 because the driver keeps the CLI from answering a refused family on an older one.
 
-**OpenAI's are `CODEX_MODELS`** (`src/codex/models.ts`), one mapping for `/codex` and
+**OpenAI's are `CODEX_MODELS`** (`src/models/openai.ts`), one mapping for `/codex` and
 `/think`, because a family that meant two models would be two intentions under one name.
 An entry moves when both hold:
 

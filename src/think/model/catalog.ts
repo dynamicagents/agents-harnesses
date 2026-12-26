@@ -5,7 +5,7 @@ import {
   type LanguageModel,
   type LanguageModelMiddleware
 } from "ai";
-import { codexModel } from "../../codex/models.js";
+import { codexModel } from "../../models/openai.js";
 import type { AiEnv } from "./env.js";
 import type { GatewayLogFields } from "./gateway-log.js";
 import { workersAIToolCallIds } from "./tool-call-ids.js";
@@ -16,7 +16,7 @@ export interface CatalogModelOptions extends GatewayLogFields {
    * `"<provider>/<model>"`: the provider slug AI Gateway's directory lists, then
    * that provider's own model id, `"openai/gpt-5.5"`. OpenAI's may be a family
    * instead, `"openai/sol"`, for its newest model
-   * ({@link file://../../codex/models.ts CODEX_MODELS}); every other provider's
+   * ({@link file://../../models/openai.ts CODEX_MODELS}); every other provider's
    * is an id. A `@cf/...` id is a
    * Workers AI model and belongs in
    * {@link file://./workers-ai.ts workersAIModel} instead; this function has

@@ -31,5 +31,5 @@ export {
   codexModel,
   type CodexFamily,
   type CodexModel
-} from "./models.js";
+} from "../models/openai.js";
 export { VERIFIED_CODEX_VERSION } from "./verified.js";
