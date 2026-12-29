@@ -3,7 +3,13 @@ import type {
   SessionProcess,
   SessionSpawn
 } from "../../src/sandbox/daemon/session-adapter.js";
-import type { CliRecord, Holds, MemoryFs, TurnSeen } from "./fake-cli.js";
+import {
+  readable,
+  type CliRecord,
+  type Holds,
+  type MemoryFs,
+  type TurnSeen
+} from "./fake-cli.js";
 
 /**
  * Codex's app-server, spoken the way 0.177.4 spoke in the 2b spikes, for a
@@ -607,7 +613,7 @@ class FakeCodex implements SessionProcess {
     return (this.#fs.text(this.#rollout(this.#root)) ?? "")
       .split("\n")
       .filter(Boolean)
-      .map((line) => JSON.parse(line) as Record<string, unknown>);
+      .flatMap(readable);
   }
 
   async #append(entry: Record<string, unknown>): Promise<void> {

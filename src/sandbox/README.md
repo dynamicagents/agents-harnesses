@@ -133,6 +133,15 @@ lets no later run start until a new image or a reclaim: size `diskMb` for the la
 backup to bring back, so unpushed work goes with it. The conversation is kept by the object, and the
 next run resumes it.
 
+**What the object keeps of the CLI's files is a rolling log.** A conversation file only grows, a
+compaction included, and a new container is sent the whole log, which the object holds in memory
+about twice over: past what the isolate holds, the send resets the object, and so does every retry.
+So over [`SAVED_LIMIT_BYTES`](./session/saved.ts) the oldest pieces go, as a run works and before a
+container can attach. The container's own copy is whole until it stops; the next one gets the start
+of the conversation's file and its newest part, and the CLI resumes from its last compaction as it
+would have. What an agent loses is reading further back than that in its own transcript, and its
+oldest subagents' files.
+
 **An idle conversation compacts before its prompt cache lapses**: five minutes before, by the
 lifetime each CLI's session class declares (`promptCacheMs`), counted from the CLI's last model call.
 The compaction then reads the conversation cached, and the next run starts on a short one rather

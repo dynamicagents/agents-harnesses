@@ -170,3 +170,12 @@ export class Holds {
     this.#waiting.delete(name);
   }
 }
+
+/** A line of a conversation's file, or nothing for one cut short, which both CLIs skip. */
+export function readable(line: string): Record<string, unknown>[] {
+  try {
+    return [JSON.parse(line) as Record<string, unknown>];
+  } catch {
+    return [];
+  }
+}

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { runInDurableObject } from "cloudflare:test";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import type { HarnessEvent } from "@dynamicagents/agents-core";
 import type { LifecycleJob } from "@dynamicagents/agents-core/alarm";
+import { openHarnessStore } from "agents/harness/store";
 import type { SessionRuns } from "@dynamicagents/agents-core/harness";
 import { sqlOf } from "@dynamicagents/agents-core/storage";
 import {
@@ -12,6 +13,7 @@ import {
 import type { CliRecord } from "../../../test/sandbox/fake-cli.js";
 import { TEST_DEFINITION } from "../../../test/sandbox/definition.js";
 import { CODEX_COMPACT_PROMPT } from "../../codex/daemon/index.js";
+import { SAVED_LIMIT_BYTES } from "./saved.js";
 
 /**
  * A session sandbox over the real `ContainerHarness`, the real daemon core,
@@ -150,6 +152,43 @@ async function conversationFile(session: Session, h: Cli): Promise<string> {
   const [file] = files.filter((path) => path.endsWith(".jsonl"));
   return file!.slice(home.length + 1);
 }
+
+/** The size of what the object keeps of the CLI's files, in bytes of its log. */
+const savedBytes = (session: Session) =>
+  runInDurableObject(
+    session.stub,
+    (_, state) =>
+      state.storage.sql
+        .exec<{ bytes: number }>(
+          "SELECT SUM(octet_length(data)) AS bytes FROM container_log WHERE log = 'engine'"
+        )
+        .one().bytes
+  );
+
+/** Keep `files` after what the object holds, as the adapter's own pieces. */
+const keep = (
+  session: Session,
+  files: { path: string; offset: number; text: string }[]
+) =>
+  runInDurableObject(session.stub, (_, state) =>
+    openHarnessStore(state.storage, { prefix: "container_" }).append(
+      state.storage.kv.get<string>("session:container")!,
+      "engine",
+      files.map(({ path, offset, text }) => ({
+        data: { kind: "file", path, offset, data: btoa(text) }
+      }))
+    )
+  );
+
+/** A full piece of a file, which begins and ends inside a line. */
+const PIECE = "x".repeat(128 * 1024);
+
+/** More of `path` than the log may take, after its first piece. */
+const longWork = (path: string) =>
+  Array.from(
+    { length: Math.ceil(SAVED_LIMIT_BYTES / btoa(PIECE).length) },
+    (_, i) => ({ path, offset: (i + 1) * PIECE.length, text: PIECE })
+  );
 
 /** The notes on the transcript, by their text. */
 const notes = (events: HarnessEvent[]) =>
@@ -719,6 +758,84 @@ describe.each([CLAUDE, CODEX])("$label", (h) => {
       expect(
         await session.stub.diskFiles(`${home}/${h.stateDir}`)
       ).not.toContain(`${home}/${h.stateDir}/gone.json`);
+    });
+  });
+
+  describe("a saved log over its limit", () => {
+    it("loses its oldest pieces, and new containers resume the conversation from the rest", async () => {
+      const session = await freshSession("saved-roll", h.cli);
+      await session.submit("first", "op-1");
+      await ended(session);
+      const path = await conversationFile(session, h);
+      const { home } = (await cli(session)).spawns[0]!;
+      const start = (await session.stub.diskFile(`${home}/${path}`))!;
+      const helper = `${h.stateDir}/helper.jsonl`;
+      const baseline = `${h.stateDir}/.git/HEAD`;
+      await keep(session, [
+        { path: helper, offset: 0, text: "{}\n" },
+        { path: baseline, offset: 0, text: "main" },
+        { path, offset: PIECE.length, text: PIECE },
+        { path, offset: 2 * PIECE.length, text: PIECE },
+        ...longWork(helper),
+        { path, offset: 3 * PIECE.length, text: '"}\n{"type":"user"}\n' }
+      ]);
+      expect(await savedBytes(session)).toBeGreaterThan(SAVED_LIMIT_BYTES);
+
+      // The object starts again over what it finds, as after a reset.
+      await session.stub.crash();
+      await evictDurableObject(session.stub);
+      const saved = await savedBytes(session);
+      expect(saved).toBeLessThanOrEqual(SAVED_LIMIT_BYTES);
+      expect(saved).toBeGreaterThan(SAVED_LIMIT_BYTES - 256 * 1024);
+
+      await session.submit("second", "op-2");
+      expect(outcomes(await ended(session, 2)).at(-1)).toEqual({
+        status: "done",
+        text: "answer: second"
+      });
+      const record = await cli(session);
+      expect(record.spawns).toHaveLength(2);
+      expect(record.spawns[1]!.resumed).toBe(
+        path.split("/").at(-1)!.replace(".jsonl", "")
+      );
+      // What the first run said, and the line after the work that was cut.
+      expect(record.turns[1]).toMatchObject({ lines: ["second"], history: 3 });
+      const file = (await session.stub.diskFile(`${home}/${path}`))!;
+      expect(file.startsWith(`${start}"}\n{"type":"user"}\n`)).toBe(true);
+      expect(await session.stub.diskFile(`${home}/${helper}`)).toBeNull();
+      expect(await session.stub.diskFile(`${home}/${baseline}`)).toBe("main");
+
+      // What that container added is kept from where its own file ended.
+      await session.stub.crash();
+      await session.submit("third", "op-3");
+      await ended(session, 3);
+      expect((await cli(session)).turns[2]).toMatchObject({
+        lines: ["third"],
+        history: 5
+      });
+      expect(
+        (await session.stub.diskFile(`${home}/${path}`))!.startsWith(file)
+      ).toBe(true);
+    });
+
+    it("is rolled while a run works, whose container goes on as it was", async () => {
+      const session = await freshSession("saved-run", h.cli);
+      await session.submit("tool t9", "op-1");
+      await held(session, "t9");
+      await keep(session, longWork(`${h.stateDir}/helper.jsonl`));
+      expect(await savedBytes(session)).toBeGreaterThan(SAVED_LIMIT_BYTES);
+      await runInDurableObject(session.stub, async (instance, state) => {
+        await instance.onJob(due("session:sync"));
+        // SQLite drops no table while a read is open, whichever table it is of.
+        state.storage.sql.exec("CREATE TABLE unread (x)");
+        state.storage.sql.exec("DROP TABLE unread");
+      });
+      expect(await savedBytes(session)).toBeLessThanOrEqual(SAVED_LIMIT_BYTES);
+      await session.stub.free("t9");
+      expect(outcomes(await ended(session))).toMatchObject([
+        { status: "done" }
+      ]);
+      expect((await session.stub.fake()).starts).toBe(1);
     });
   });
 

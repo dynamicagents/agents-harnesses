@@ -26,6 +26,7 @@ import {
 } from "@dynamicagents/agents-core/harness";
 import type { LifecycleJobContext } from "@dynamicagents/agents-core/alarm";
 import { COMPACT_INPUT, COMPACT_OPERATION_PREFIX } from "../constants.js";
+import { rollSaved } from "./saved.js";
 import { readSessionEvent, type RunPrelude } from "./wire.js";
 import { isUnder, normalizeAbsolute, SANDBOX_ROOT } from "../workspace.js";
 import { sessionSandboxName } from "../name.js";
@@ -68,6 +69,9 @@ import { SandboxObjectBase } from "../object.js";
  * scope stay, so the event sequence never restarts under the identity's cursor.
  * A session reclaims itself a week after its last use: nothing else holds a
  * list of a context's sessions to sweep.
+ *
+ * **What the CLI's files take is a rolling log** (`./saved.ts`), rolled as a
+ * run goes and before a container can be sent it.
  *
  * **An idle conversation compacts before its prompt cache lapses**, so the
  * compaction reads it cached, and the next run starts on a short one rather
@@ -151,7 +155,11 @@ export abstract class HarnessSessionObject<
     void ctx.blockConcurrencyWhile(async () => {
       await this.started;
       const id = ctx.storage.kv.get<string>(CONTAINER_SESSION_KEY);
-      if (id !== undefined) await this.#listen(id);
+      if (id === undefined) return;
+      // Before anything attaches: a restore too big to load resets the object
+      // from its alarm, and the next instance would find it no smaller.
+      this.#rollSaved(id);
+      await this.#listen(id);
     });
   }
 
@@ -189,6 +197,20 @@ export abstract class HarnessSessionObject<
       (await super.busyReason()) ??
       (this.runs.busy() ? "a run is still open" : undefined)
     );
+  }
+
+  /**
+   * Never throws: the constructor runs it, and an object that cannot be
+   * constructed is worse than one whose log is over its limit.
+   */
+  #rollSaved(id: string): void {
+    try {
+      rollSaved(this.ctx.storage.sql, id);
+    } catch (err) {
+      console.error(`[${this.#label()}] the saved log was not rolled`, {
+        err: String(err)
+      });
+    }
   }
 
   /**
@@ -613,11 +635,13 @@ export abstract class HarnessSessionObject<
   // --- the backstops ------------------------------------------------------------
 
   /**
-   * While a run is open: deliver what waits again, end what is ending, and
-   * settle a turn whose operations the container settled without the listener
-   * hearing. The container takes a delivery it already holds as the same one.
+   * While a run is open: roll the saved log, which grows as the CLI works,
+   * deliver what waits again, end what is ending, and settle a turn whose
+   * operations the container settled without the listener hearing. The container
+   * takes a delivery it already holds as the same one.
    */
   async #sync(): Promise<void> {
+    if (this.#session !== undefined) this.#rollSaved(this.#session);
     for (const runId of this.runs.ending()) await this.#finish(runId, "leave");
     // A run left queued behind one that ended: what a cut between one run's
     // end and the next one's start leaves.
