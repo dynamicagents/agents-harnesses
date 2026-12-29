@@ -2,16 +2,24 @@ import { describe, expect, it } from "vitest";
 import { runInDurableObject } from "cloudflare:test";
 import type { HarnessEvent } from "@dynamicagents/agents-core";
 import type { LifecycleJob } from "@dynamicagents/agents-core/alarm";
+import { openHarnessStore, type HarnessStore } from "agents/harness/store";
 import type { SessionRuns } from "@dynamicagents/agents-core/harness";
 import { sqlOf } from "@dynamicagents/agents-core/storage";
 import {
   eventually,
   freshSession,
+  sessionOver,
   type TestCli
 } from "../../../test/sandbox/do.js";
 import type { CliRecord } from "../../../test/sandbox/fake-cli.js";
 import { TEST_DEFINITION } from "../../../test/sandbox/definition.js";
 import { CODEX_COMPACT_PROMPT } from "../../codex/daemon/index.js";
+import { COMPACT_INPUT, COMPACT_OPERATION_PREFIX } from "../constants.js";
+import {
+  FRESH_CONVERSATION_NOTICE,
+  FRESH_CONVERSATION_TEXT,
+  SAVED_LIMIT_BYTES
+} from "./saved.js";
 
 /**
  * A session sandbox over the real `ContainerHarness`, the real daemon core,
@@ -149,6 +157,51 @@ async function conversationFile(session: Session, h: Cli): Promise<string> {
   const files = await session.stub.diskFiles(`${home}/${h.stateDir}`);
   const [file] = files.filter((path) => path.endsWith(".jsonl"));
   return file!.slice(home.length + 1);
+}
+
+/** The size of the conversation the object keeps, in bytes of its log. */
+const savedBytes = (session: Session) =>
+  runInDurableObject(
+    session.stub,
+    (_, state) =>
+      state.storage.sql
+        .exec<{ bytes: number | null }>(
+          "SELECT SUM(octet_length(data)) AS bytes FROM container_log WHERE log = 'engine'"
+        )
+        .one().bytes ?? 0
+  );
+
+/**
+ * The session after its object was reset, with its storage as `write` left it.
+ * The write and the reset share a turn, so no alarm runs between them.
+ */
+async function reset(
+  session: Session,
+  write: (store: HarnessStore, id: string) => void
+): Promise<Session> {
+  await runInDurableObject(session.stub, async (_, state) => {
+    write(
+      openHarnessStore(state.storage, { prefix: "container_" }),
+      state.storage.kv.get<string>("session:container")!
+    );
+    // First, because a reset drops what has not reached the disk.
+    await state.storage.sync();
+    state.abort("cut");
+  }).catch(() => undefined);
+  const next = sessionOver(session);
+  await next.stub.adopt();
+  return next;
+}
+
+/** More of `path` than a session may keep, in pieces the size the adapter writes. */
+function overLimit(store: HarnessStore, id: string, path: string): void {
+  const size = 128 * 1024;
+  const data = btoa("x".repeat(size));
+  const entries = Array.from(
+    { length: Math.ceil(SAVED_LIMIT_BYTES / data.length) + 1 },
+    (_, piece) => ({ data: { kind: "file", path, offset: piece * size, data } })
+  );
+  store.append(id, "engine", entries);
 }
 
 /** The notes on the transcript, by their text. */
@@ -719,6 +772,157 @@ describe.each([CLAUDE, CODEX])("$label", (h) => {
       expect(
         await session.stub.diskFiles(`${home}/${h.stateDir}`)
       ).not.toContain(`${home}/${h.stateDir}/gone.json`);
+    });
+  });
+
+  describe("a saved conversation over the limit", () => {
+    const fresh = (events: HarnessEvent[]) =>
+      events.filter(
+        (e) => e.type === "text" && e.text === FRESH_CONVERSATION_TEXT
+      );
+
+    it("loses what a later write or a removal replaced, and is resumed", async () => {
+      let session = await freshSession("saved-trim", h.cli);
+      await session.submit("first", "op-1");
+      await ended(session);
+      const before = await savedBytes(session);
+      await session.stub.crash();
+      session = await reset(session, (store, id) => {
+        const rewritten = `${h.stateDir}/rewritten.json`;
+        const removed = `${h.stateDir}/removed.json`;
+        overLimit(store, id, rewritten);
+        overLimit(store, id, removed);
+        store.append(id, "engine", [
+          {
+            data: {
+              kind: "file",
+              path: rewritten,
+              offset: 0,
+              data: btoa("kept")
+            }
+          },
+          { data: { kind: "removed", path: removed } }
+        ]);
+      });
+      expect(await savedBytes(session)).toBeLessThan(before + 1024);
+
+      await session.submit("second", "op-2");
+      const events = await ended(session, 2);
+      expect(outcomes(events).at(-1)).toEqual({
+        status: "done",
+        text: "answer: second"
+      });
+      expect(fresh(events)).toEqual([]);
+      const record = await cli(session);
+      expect(record.spawns.at(-1)!.resumed).toBe(
+        (await conversationFile(session, h))
+          .split("/")
+          .at(-1)!
+          .replace(".jsonl", "")
+      );
+      expect(record.turns.at(-1)).toMatchObject({
+        lines: ["second"],
+        history: 2
+      });
+      const { home } = record.spawns[0]!;
+      expect(
+        await session.stub.diskFile(`${home}/${h.stateDir}/rewritten.json`)
+      ).toBe("kept");
+      expect(
+        await session.stub.diskFile(`${home}/${h.stateDir}/removed.json`)
+      ).toBeNull();
+    });
+
+    it("is dropped when nothing in it was replaced, and the next run says so once", async () => {
+      let session = await freshSession("saved-drop", h.cli);
+      await session.submit("first", "op-1");
+      await ended(session);
+      await session.stub.crash();
+      session = await reset(session, (store, id) =>
+        overLimit(store, id, `${h.stateDir}/long.jsonl`)
+      );
+      expect(await savedBytes(session)).toBe(0);
+
+      await session.submit("second", "op-2");
+      const events = await ended(session, 2);
+      expect(outcomes(events).at(-1)).toMatchObject({ status: "done" });
+      expect(fresh(events)).toHaveLength(1);
+      const record = await cli(session);
+      expect(record.spawns.at(-1)!.resumed).toBeUndefined();
+      expect(record.turns.at(-1)).toMatchObject({
+        lines: [`${FRESH_CONVERSATION_NOTICE}\nsecond`],
+        history: 0
+      });
+
+      // Kept from here on, as any conversation is.
+      await session.stub.crash();
+      await session.submit("third", "op-3");
+      const after = await ended(session, 3);
+      expect(fresh(after)).toHaveLength(1);
+      expect((await cli(session)).turns.at(-1)).toMatchObject({
+        lines: ["third"],
+        history: 2
+      });
+    });
+
+    it("frees a session its restore kept resetting: the compaction goes, and the input waiting behind it runs", async () => {
+      let session = await freshSession("saved-stuck", h.cli);
+      await session.submit("first", "op-1");
+      await ended(session);
+      // A container that runs and never finished opening the session, which is
+      // what a reset in the middle of its restore leaves.
+      session = await reset(session, (store, id) => {
+        overLimit(store, id, `${h.stateDir}/long.jsonl`);
+        const state = store.session(id)!.state as {
+          cursor: { runtimeId: string; seq: number };
+        };
+        store.setSessionState(id, {
+          ...state,
+          cursor: { ...state.cursor, seq: 0 }
+        });
+        store.enqueue({
+          session: id,
+          id: `${COMPACT_OPERATION_PREFIX}idle`,
+          input: COMPACT_INPUT,
+          meta: { whenBusy: "followUp", delivered: null }
+        });
+      });
+
+      await session.submit("second", "op-2");
+      const events = await ended(session, 2);
+      expect(outcomes(events).at(-1)).toMatchObject({ status: "done" });
+      expect(fresh(events)).toHaveLength(1);
+      const record = await cli(session);
+      expect(record.compactions).toEqual([]);
+      expect(record.turns.at(-1)).toMatchObject({
+        lines: [`${FRESH_CONVERSATION_NOTICE}\nsecond`],
+        history: 0
+      });
+    });
+
+    it("is left alone while its container holds it, and bounded once that one stops", async () => {
+      let session = await freshSession("saved-held", h.cli);
+      await session.submit("first", "op-1");
+      await ended(session);
+      session = await reset(session, (store, id) =>
+        overLimit(store, id, `${h.stateDir}/long.jsonl`)
+      );
+      await session.submit("second", "op-2");
+      const events = await ended(session, 2);
+      expect(outcomes(events).at(-1)).toEqual({
+        status: "done",
+        text: "answer: second"
+      });
+      expect(fresh(events)).toEqual([]);
+      expect((await cli(session)).spawns).toHaveLength(1);
+      expect(await savedBytes(session)).toBeGreaterThan(SAVED_LIMIT_BYTES);
+
+      expect(await session.stub.release()).toEqual({ released: true });
+      expect(await savedBytes(session)).toBe(0);
+      await session.submit("third", "op-3");
+      const after = await ended(session, 3);
+      expect(outcomes(after).at(-1)).toMatchObject({ status: "done" });
+      expect(fresh(after)).toHaveLength(1);
     });
   });
 

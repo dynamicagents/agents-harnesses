@@ -133,6 +133,14 @@ lets no later run start until a new image or a reclaim: size `diskMb` for the la
 backup to bring back, so unpushed work goes with it. The conversation is kept by the object, and the
 next run resumes it.
 
+**A conversation too big to load is trimmed, and then dropped.** A new container is sent all the
+object keeps of the conversation, which the object holds in memory about twice over, so past a size
+the send resets the object, and so does every retry. Before a container can attach, and after each
+one stops, a conversation over [`SAVED_LIMIT_BYTES`](./session/saved.ts) sheds what later writes
+replaced, which no restore needs. One still over it is dropped: the next run starts a fresh
+conversation, tells the person so, and points the model at its memory and workspace. A compaction
+does not shrink what is kept, because the CLI's own file only grows.
+
 **An idle conversation compacts before its prompt cache lapses**: five minutes before, by the
 lifetime each CLI's session class declares (`promptCacheMs`), counted from the CLI's last model call.
 The compaction then reads the conversation cached, and the next run starts on a short one rather

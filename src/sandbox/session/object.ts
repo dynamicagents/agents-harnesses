@@ -26,6 +26,12 @@ import {
 } from "@dynamicagents/agents-core/harness";
 import type { LifecycleJobContext } from "@dynamicagents/agents-core/alarm";
 import { COMPACT_INPUT, COMPACT_OPERATION_PREFIX } from "../constants.js";
+import {
+  boundSaved,
+  FRESH_CONVERSATION_TEXT,
+  holdsSession,
+  SAVED_LIMIT_BYTES
+} from "./saved.js";
 import { readSessionEvent, type RunPrelude } from "./wire.js";
 import { isUnder, normalizeAbsolute, SANDBOX_ROOT } from "../workspace.js";
 import { sessionSandboxName } from "../name.js";
@@ -69,6 +75,10 @@ import { SandboxObjectBase } from "../object.js";
  * A session reclaims itself a week after its last use: nothing else holds a
  * list of a context's sessions to sweep.
  *
+ * **A saved conversation is bounded before a container is sent it**, which
+ * reads the whole of it (`./saved.ts`). One too big to load even trimmed is
+ * dropped, and the next run starts a fresh one and says so.
+ *
  * **An idle conversation compacts before its prompt cache lapses**, so the
  * compaction reads it cached, and the next run starts on a short one rather
  * than paying for the whole of it uncached.
@@ -98,6 +108,8 @@ const CONVERSED_KEY = "session:conversed";
  * operation it started, or anything it said. Its prompt cache lives from then.
  */
 const CACHE_USED_KEY = "session:cache-used";
+/** The conversation was dropped, which the next run to start tells the person. */
+const DROPPED_KEY = "session:conversation-dropped";
 
 /** This class's lifecycle jobs, prefixed as the base's are. */
 const JOBS = {
@@ -151,7 +163,11 @@ export abstract class HarnessSessionObject<
     void ctx.blockConcurrencyWhile(async () => {
       await this.started;
       const id = ctx.storage.kv.get<string>(CONTAINER_SESSION_KEY);
-      if (id !== undefined) await this.#listen(id);
+      if (id === undefined) return;
+      // Before anything can attach: a restore too big to load resets the object
+      // from its alarm, which would find it no smaller the next time.
+      await this.#boundSaved();
+      await this.#listen(id);
     });
   }
 
@@ -189,6 +205,52 @@ export abstract class HarnessSessionObject<
       (await super.busyReason()) ??
       (this.runs.busy() ? "a run is still open" : undefined)
     );
+  }
+
+  /** Bounded here too, so the container started next is not sent more than this instance can load. */
+  override async release(): Promise<{ released: boolean; reason?: string }> {
+    const release = await super.release();
+    if (release.released) await this.#boundSaved();
+    return release;
+  }
+
+  /**
+   * Bound the saved conversation (`./saved.ts`), unless a container holds it.
+   * Never throws: the constructor runs it, and an object that cannot be
+   * constructed is worse than one whose conversation is too big.
+   */
+  async #boundSaved(): Promise<void> {
+    const { sql, kv } = this.ctx.storage;
+    const id = kv.get<string>(CONTAINER_SESSION_KEY);
+    // The log is never more than the database, whose size costs nothing to ask.
+    if (id === undefined || sql.databaseSize <= SAVED_LIMIT_BYTES) return;
+    try {
+      const store = await this.harness.store();
+      const { running, runtimeId } = await this.harness.container();
+      if (running && holdsSession(store, id, runtimeId)) return;
+      const { did, before, after } = boundSaved(
+        this.ctx.storage,
+        store,
+        id,
+        () => {
+          kv.delete(CONVERSED_KEY);
+          kv.put(DROPPED_KEY, true);
+        }
+      );
+      if (did !== "nothing")
+        console.warn(`[${this.#label()}] the saved conversation was ${did}`, {
+          before,
+          after,
+          limit: SAVED_LIMIT_BYTES
+        });
+    } catch (err) {
+      console.error(
+        `[${this.#label()}] the saved conversation is not bounded`,
+        {
+          err: String(err)
+        }
+      );
+    }
   }
 
   /**
@@ -553,6 +615,14 @@ export abstract class HarnessSessionObject<
       : this.runs.takeTurn(run.runId, [operationId]) !== null;
     if (taken) this.ctx.storage.kv.put(CACHE_USED_KEY, Date.now());
     if (taken && !run.turnOpen) this.ctx.storage.kv.put(CONVERSED_KEY, true);
+    if (taken && this.ctx.storage.kv.get(DROPPED_KEY)) {
+      this.runs.text(
+        run.runId,
+        FRESH_CONVERSATION_TEXT,
+        `${operationId}:fresh-conversation`
+      );
+      this.ctx.storage.kv.delete(DROPPED_KEY);
+    }
     return taken;
   }
 

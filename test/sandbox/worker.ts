@@ -25,6 +25,7 @@ import {
   type SandboxUser,
   type SessionToolServer
 } from "../../src/sandbox/index.js";
+import { egressPlan } from "../../src/sandbox/egress.js";
 import { withControlSession } from "../../src/sandbox/daemon/composite.js";
 import {
   sessionAdapter,
@@ -500,6 +501,19 @@ abstract class TestSessionBase extends HarnessSessionObject {
 
   protected override sessionConfig(): HarnessSessionConfig {
     return { compactInstructions: "keep the plan" };
+  }
+
+  /**
+   * Take over the running container after a reset. The platform's intercepts
+   * are the container's; the fake's are bindings of the instance that made
+   * them, which no other instance may use.
+   */
+  adopt(): void {
+    const { entrypoint, rules, self } = this.sandboxConfig().egress;
+    const { http } = egressPlan(rules, `${self}/${this.ctx.id.name}`);
+    const binding = entrypoint({ props: { routes: [...http] } });
+    for (const { host } of http)
+      fakeOf(this.ctx.id).intercepts.set(host, binding);
   }
 
   /** What the CLI was asked and did, across this sandbox's containers. */
