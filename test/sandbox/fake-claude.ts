@@ -4,6 +4,7 @@ import type {
   SessionSpawn
 } from "../../src/sandbox/daemon/session-adapter.js";
 import {
+  readable,
   type CliRecord,
   type Holds,
   type MemoryFs,
@@ -437,7 +438,7 @@ class FakeClaude implements SessionProcess {
     return (this.#fs.text(this.#file()) ?? "")
       .split("\n")
       .filter(Boolean)
-      .map((line) => JSON.parse(line) as Record<string, unknown>);
+      .flatMap(readable);
   }
 
   /** The conversation's file, where Claude Code keeps it under the home. */

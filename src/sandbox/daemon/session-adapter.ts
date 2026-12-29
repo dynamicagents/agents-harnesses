@@ -227,7 +227,10 @@ type StateEntry = {
 
 const ABORT_GRACE_MS = 10_000;
 const SYNC_INTERVAL_MS = 5_000;
-/** Most bytes of one mirrored file in one persisted entry. */
+/**
+ * Most bytes of one mirrored file in one persisted entry. In base64 it has to
+ * fit one row of the harness's store, or `../session/saved.ts` cannot read it.
+ */
 const PIECE_BYTES = 128 * 1024;
 
 /** The session adapter a sandbox image serves. */
@@ -884,6 +887,7 @@ class FileMirror {
       const path = inside(this.home, dir);
       if (path) await this.fs.rm(path);
     }
+    const sizes = new Map<string, number>();
     for (const entry of entries) {
       const file = entry as {
         kind?: unknown;
@@ -894,13 +898,23 @@ class FileMirror {
       if (typeof file?.path !== "string") continue;
       const path = inside(this.home, file.path);
       if (!path) continue;
-      if (file.kind === "removed") await this.fs.rm(path);
-      else if (
+      if (file.kind === "removed") {
+        await this.fs.rm(path);
+        sizes.delete(path);
+      } else if (
         file.kind === "file" &&
         typeof file.offset === "number" &&
         typeof file.data === "string"
-      )
-        await this.fs.write(path, fromBase64(file.data), file.offset);
+      ) {
+        // After what is here of the file, not at the offset it was kept at:
+        // the sandbox rolls the oldest pieces off (`../session/saved.ts`). A
+        // file whose start is gone is not brought back.
+        const at = file.offset === 0 ? 0 : sizes.get(path);
+        if (at === undefined) continue;
+        const bytes = fromBase64(file.data);
+        await this.fs.write(path, bytes, at);
+        sizes.set(path, at + bytes.length);
+      }
     }
     for (const file of await this.#files()) {
       const stat = await this.fs.stat(file);

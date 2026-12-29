@@ -1,192 +1,81 @@
-import type { HarnessStore, JsonValue } from "agents/harness/store";
-import { COMPACT_OPERATION_PREFIX } from "../constants.js";
-
 /**
- * The conversation a session's object keeps for its next container, held to a
- * size the object can load.
+ * What a session's object keeps of the CLI's files for its next container, as
+ * a rolling log: past a size, the oldest pieces go.
  *
- * The adapter keeps it as a log of file pieces (`../daemon/session-adapter.ts`)
- * that only grows, and the harness reads the whole log to restore a container.
- * Past what the isolate holds, that read resets the object, whose alarm tries
- * again: the session then runs nothing and says nothing. So the log is bounded
- * here, before anything attaches: first without loss, by dropping what a later
- * entry replaced, and then by starting a fresh conversation.
+ * The adapter appends to it (`../daemon/session-adapter.ts`), and a CLI's
+ * conversation file only grows, a compaction included. The harness reads the
+ * whole log to restore a container, so one the isolate cannot hold resets the
+ * object, whose alarm tries again: the session then runs nothing and says
+ * nothing. What rolls off is older than the last compaction in all but the
+ * longest stretch of work, and no CLI sends its model that.
  */
 
 /**
- * The most a saved conversation may take, in bytes of the log.
- *
- * A restore holds the log about twice over, as rows and then as the entries
- * parsed from them, in an isolate of 128 MB that other objects may share. A
- * deployment restored logs just under 60 MB and was reset by ones just over.
+ * The most the log may take, in bytes as it is stored: base64, so a third more
+ * than the files. A restore holds it about twice over, as rows and then as the
+ * entries parsed from them, in an isolate of 128 MB that other objects may
+ * share.
  */
-export const SAVED_LIMIT_BYTES = 40 * 1024 * 1024;
-
-/** What the first input of a fresh conversation carries, for the model. */
-export const FRESH_CONVERSATION_NOTICE = [
-  "<fresh_conversation>",
-  "The conversation before this message grew too large to load, and is gone. The person is being told.",
-  "Look in your memory and your workspace for what you need of it before asking them to repeat it.",
-  "</fresh_conversation>"
-].join("\n");
-
-/** What the person is told as a fresh conversation starts. */
-export const FRESH_CONVERSATION_TEXT =
-  "This conversation got too long to reopen, so I'm starting a fresh one. " +
-  "I no longer have what was said earlier, so please repeat anything I need.";
+export const SAVED_LIMIT_BYTES = 25 * 1024 * 1024;
 
 /** The harness's own table and log, under its default prefix. Pinned by the session's spec. */
-const LOG_TABLE = "container_log";
-const ENGINE_LOG = "engine";
+const SAVED = "container_log WHERE session = ? AND log = 'engine'";
+
+/** The most a `state` entry takes. A size is read from a row's header, its text is not. */
+const STATE_BYTES = 1024;
 
 /**
- * Whether the container `runtimeId` names holds the conversation, and so is
- * never sent it. A frame of this session's from it is the proof: the harness
- * records the container as soon as it has written the restore, which a reset
- * can still cut, but the daemon numbers a frame only once the session is open.
- */
-export function holdsSession(
-  store: HarnessStore,
-  session: string,
-  runtimeId: string | undefined
-): boolean {
-  const cursor = stateOf(store, session).cursor as
-    { runtimeId?: unknown; seq?: unknown } | null | undefined;
-  return (
-    runtimeId !== undefined &&
-    cursor?.runtimeId === runtimeId &&
-    typeof cursor.seq === "number" &&
-    cursor.seq > 0
-  );
-}
-
-/** What bounding a saved conversation did, and its size in bytes before and after. */
-export interface Bounded {
-  did: "nothing" | "trimmed" | "dropped";
-  before: number;
-  after: number;
-}
-
-/**
- * Bound `session`'s saved conversation. Only for one no container holds: a
- * change moves the session's generation, which has the container that attaches
- * next open it anew, without what a restore cut short left there.
+ * Roll `session`'s log to the limit, and answer how many entries went.
  *
- * `onDrop` runs in the transaction that drops the conversation.
+ * Kept whatever their age: which conversation to resume, the first piece of
+ * that conversation's file, whose first line Codex resumes nothing without,
+ * and the git baseline of Codex's memory, which is no log.
  */
-export function boundSaved(
-  storage: DurableObjectStorage,
-  store: HarnessStore,
-  session: string,
-  onDrop: () => void
-): Bounded {
-  const before = savedBytes(storage, session);
-  if (before <= SAVED_LIMIT_BYTES)
-    return { did: "nothing", before, after: before };
-  return store.transaction(() => {
-    const trimmed = trim(storage, session);
-    const after = trimmed ? savedBytes(storage, session) : before;
-    if (after <= SAVED_LIMIT_BYTES) {
-      reopen(store, session);
-      return { did: "trimmed", before, after };
-    }
-    store.clear(session, ENGINE_LOG);
-    // There is nothing left to compact, and one still open would take the
-    // notice meant for the model's first input.
-    for (const operation of store.operations({
-      session,
-      status: ["queued", "running"]
-    })) {
-      if (operation.id.startsWith(COMPACT_OPERATION_PREFIX))
-        store.settle(session, operation.id, {
-          status: "unanswered",
-          reason: "conversation_dropped"
-        });
-    }
-    reopen(store, session, FRESH_CONVERSATION_NOTICE);
-    onDrop();
-    return { did: "dropped", before, after: 0 };
-  });
-}
+export function rollSaved(sql: SqlStorage, session: string): number {
+  const { bytes: saved } = sql
+    .exec<{ bytes: number | null }>(
+      `SELECT SUM(octet_length(data)) AS bytes FROM ${SAVED}`,
+      session
+    )
+    .one();
+  let over = (saved ?? 0) - SAVED_LIMIT_BYTES;
+  if (over <= 0) return 0;
 
-/** The log's size. `octet_length`, which reads a row's header and not its text. */
-function savedBytes(storage: DurableObjectStorage, session: string): number {
-  return (
-    storage.sql
-      .exec<{ bytes: number | null }>(
-        `SELECT SUM(octet_length(data)) AS bytes FROM ${LOG_TABLE}
-         WHERE session = ? AND log = ?`,
-        session,
-        ENGINE_LOG
-      )
-      .one().bytes ?? 0
-  );
-}
+  const [state] = sql
+    .exec<{ conversation: string | null }>(
+      `SELECT json_extract(data, '$.values.conversation') AS conversation
+       FROM ${SAVED} AND octet_length(data) <= ${STATE_BYTES}
+         AND json_extract(data, '$.kind') = 'state'
+       ORDER BY seq DESC LIMIT 1`,
+      session
+    )
+    .toArray();
+  const conversation = state?.conversation;
 
-/**
- * Drop every entry a later one replaced, and answer whether there was any.
- *
- * A file's piece at offset 0 begins the whole file again, and a removal ends
- * it, so nothing kept of that path before either is ever read. The removal goes
- * too: a restore starts from empty directories. Read newest first and one row
- * at a time, without the pieces' own data, so this never holds the log.
- */
-function trim(storage: DurableObjectStorage, session: string): boolean {
-  const rows = storage.sql.exec<{
+  const rolled: number[] = [];
+  const oldestFirst = sql.exec<{
     seq: number;
-    kind: SqlStorageValue;
-    path: SqlStorageValue;
-    offset: SqlStorageValue;
+    bytes: number;
+    kind: string;
+    path: string | null;
+    offset: number | null;
   }>(
-    `SELECT seq, json_extract(data, '$.kind') AS kind,
+    `SELECT seq, octet_length(data) AS bytes,
+            json_extract(data, '$.kind') AS kind,
             json_extract(data, '$.path') AS path,
             json_extract(data, '$.offset') AS "offset"
-     FROM ${LOG_TABLE}
-     WHERE session = ? AND log = ? AND part = 0 AND json_valid(data)
-     ORDER BY seq DESC`,
-    session,
-    ENGINE_LOG
+     FROM ${SAVED} ORDER BY seq`,
+    session
   );
-  const settled = new Set<string>();
-  const replaced: number[] = [];
-  for (const { seq, kind, path, offset } of rows) {
-    if (typeof path !== "string") continue;
-    if (settled.has(path)) {
-      replaced.push(seq);
-    } else if (kind === "removed") {
-      settled.add(path);
-      replaced.push(seq);
-    } else if (kind === "file" && offset === 0) {
-      settled.add(path);
-    }
+  for (const { seq, bytes, kind, path, offset } of oldestFirst) {
+    if (over <= 0) break;
+    if (kind === "state" || path?.includes("/.git/")) continue;
+    if (offset === 0 && conversation && path?.endsWith(`${conversation}.jsonl`))
+      continue;
+    rolled.push(seq);
+    over -= bytes;
   }
-  for (const seq of replaced)
-    storage.sql.exec(
-      `DELETE FROM ${LOG_TABLE} WHERE session = ? AND log = ? AND seq = ?`,
-      session,
-      ENGINE_LOG,
-      seq
-    );
-  return replaced.length > 0;
-}
-
-/** Have the next container open the session anew, its first input after `handoff`. */
-function reopen(store: HarnessStore, session: string, handoff?: string): void {
-  const state = stateOf(store, session);
-  store.setSessionState(session, {
-    ...state,
-    generation:
-      (typeof state.generation === "number" ? state.generation : 1) + 1,
-    ...(handoff === undefined ? {} : { handoff })
-  });
-}
-
-function stateOf(
-  store: HarnessStore,
-  session: string
-): { [key: string]: JsonValue } {
-  const state = store.session(session)?.state;
-  return typeof state === "object" && state !== null && !Array.isArray(state)
-    ? (state as { [key: string]: JsonValue })
-    : {};
+  for (const seq of rolled)
+    sql.exec(`DELETE FROM ${SAVED} AND seq = ?`, session, seq);
+  return rolled.length;
 }

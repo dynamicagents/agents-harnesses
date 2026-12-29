@@ -43,32 +43,12 @@ export async function freshSession(
   const identityName = `identity:${label}:${crypto.randomUUID()}`;
   const contextId = `context:${crypto.randomUUID()}`;
   const reportTo = { binding: "TEST_IDENTITY", name: identityName };
-  return sessionOver({
-    cli,
-    identity: await getAgentByName(bindings.TEST_IDENTITY, identityName),
-    name: await sessionSandboxName(reportTo, contextId),
-    contextId,
-    reportTo
-  });
-}
-
-/**
- * A session sandbox by name, over a stub of its own: an object that was reset
- * breaks the stub it was reached by, for good.
- */
-export function sessionOver(of: {
-  cli: TestCli;
-  identity: DurableObjectStub<TestIdentity>;
-  name: string;
-  contextId: string;
-  reportTo: { binding: string; name: string };
-}) {
-  const { cli, identity, name, contextId, reportTo } = of;
+  const name = await sessionSandboxName(reportTo, contextId);
   const stub = (
     cli === "codex" ? bindings.TEST_CODEX_SESSION : bindings.TEST_SESSION
   ).getByName(name);
+  const identity = await getAgentByName(bindings.TEST_IDENTITY, identityName);
   return {
-    cli,
     stub,
     identity,
     name,
