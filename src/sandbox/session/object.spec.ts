@@ -824,9 +824,12 @@ describe.each([CLAUDE, CODEX])("$label", (h) => {
       await held(session, "t9");
       await keep(session, longWork(`${h.stateDir}/helper.jsonl`));
       expect(await savedBytes(session)).toBeGreaterThan(SAVED_LIMIT_BYTES);
-      await runInDurableObject(session.stub, (instance) =>
-        instance.onJob(due("session:sync"))
-      );
+      await runInDurableObject(session.stub, async (instance, state) => {
+        await instance.onJob(due("session:sync"));
+        // SQLite drops no table while a read is open, whichever table it is of.
+        state.storage.sql.exec("CREATE TABLE unread (x)");
+        state.storage.sql.exec("DROP TABLE unread");
+      });
       expect(await savedBytes(session)).toBeLessThanOrEqual(SAVED_LIMIT_BYTES);
       await session.stub.free("t9");
       expect(outcomes(await ended(session))).toMatchObject([

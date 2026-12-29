@@ -30,15 +30,19 @@ const STATE_BYTES = 1024;
  * Kept whatever their age: which conversation to resume, the first piece of
  * that conversation's file, whose first line Codex resumes nothing without,
  * and the git baseline of Codex's memory, which is no log.
+ *
+ * Every read here runs to its end: SQLite cannot empty its write-ahead log
+ * under one left open, and that file then grows with each roll.
  */
 export function rollSaved(sql: SqlStorage, session: string): number {
-  const { bytes: saved } = sql
-    .exec<{ bytes: number | null }>(
-      `SELECT SUM(octet_length(data)) AS bytes FROM ${SAVED}`,
+  const oldestFirst = sql
+    .exec<{ seq: number; bytes: number }>(
+      `SELECT seq, octet_length(data) AS bytes FROM ${SAVED} ORDER BY seq`,
       session
     )
-    .one();
-  let over = (saved ?? 0) - SAVED_LIMIT_BYTES;
+    .toArray();
+  let over = -SAVED_LIMIT_BYTES;
+  for (const { bytes } of oldestFirst) over += bytes;
   if (over <= 0) return 0;
 
   const [state] = sql
@@ -53,29 +57,29 @@ export function rollSaved(sql: SqlStorage, session: string): number {
   const conversation = state?.conversation;
 
   const rolled: number[] = [];
-  const oldestFirst = sql.exec<{
-    seq: number;
-    bytes: number;
-    kind: string;
-    path: string | null;
-    offset: number | null;
-  }>(
-    `SELECT seq, octet_length(data) AS bytes,
-            json_extract(data, '$.kind') AS kind,
-            json_extract(data, '$.path') AS path,
-            json_extract(data, '$.offset') AS "offset"
-     FROM ${SAVED} ORDER BY seq`,
-    session
-  );
-  for (const { seq, bytes, kind, path, offset } of oldestFirst) {
+  for (const { seq, bytes } of oldestFirst) {
     if (over <= 0) break;
+    // One at a time: only what may go has its text read.
+    const { kind, path, offset } = sql
+      .exec<{ kind: string; path: string | null; offset: number | null }>(
+        `SELECT json_extract(data, '$.kind') AS kind,
+                json_extract(data, '$.path') AS path,
+                json_extract(data, '$.offset') AS "offset"
+         FROM ${SAVED} AND seq = ?`,
+        session,
+        seq
+      )
+      .one();
     if (kind === "state" || path?.includes("/.git/")) continue;
     if (offset === 0 && conversation && path?.endsWith(`${conversation}.jsonl`))
       continue;
     rolled.push(seq);
     over -= bytes;
   }
-  for (const seq of rolled)
-    sql.exec(`DELETE FROM ${SAVED} AND seq = ?`, session, seq);
+  sql.exec(
+    `DELETE FROM ${SAVED} AND seq IN (SELECT value FROM json_each(?))`,
+    session,
+    JSON.stringify(rolled)
+  );
   return rolled.length;
 }
